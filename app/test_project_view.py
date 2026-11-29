@@ -202,6 +202,26 @@ async def test_confirmed_report_gets_a_triage_form(tmp_path, monkeypatch):
 
 
 @sync
+async def test_report_waiting_for_the_reporter_can_be_closed_as_inactive(tmp_path, monkeypatch):
+    quart_app = _build_app(tmp_path, monkeypatch, label="2024-03-01 a flaw wf reporter")
+    _login(monkeypatch)
+
+    body = await (await quart_app.test_client().get("/project/cassandra")).get_data(as_text=True)
+
+    assert 'type="radio" name="action" value="close-inactive"' in body
+    assert "not actionable for us" in body
+
+
+@sync
+async def test_untriaged_report_cannot_be_closed_as_inactive(quart_app, monkeypatch):
+    _login(monkeypatch)
+
+    body = await (await quart_app.test_client().get("/project/cassandra")).get_data(as_text=True)
+
+    assert 'value="close-inactive"' not in body
+
+
+@sync
 async def test_preview_ccs_a_dedicated_security_list_when_the_pmc_has_one(tmp_path, monkeypatch):
     quart_app = _build_app(
         tmp_path, monkeypatch, extra="pmcs_with_security_emails:\n  - cassandra\n"
