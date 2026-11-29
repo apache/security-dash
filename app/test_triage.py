@@ -189,7 +189,22 @@ def test_non_text_duplicate_of_is_rejected():
             "tag": "2024-03-01 a flaw",
             "duplicate_of": {"a": 1},
         })
-        
+
+
+def test_acknowledge_carries_feedback():
+    decision = _decide({
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "acknowledge",
+        "tag": "2024-03-01 a flaw",
+        "feedback": "  We are on it.  ",
+    })
+    assert decision.action is TriageAction.ACKNOWLEDGE
+    assert decision.feedback == "We are on it."
+
+
+def test_acknowledge_does_not_need_a_duplicate_of():
+    assert _decide({"message_id": "<abc@cassandra.apache.org>", "action": "acknowledge", "tag": "2024-03-01 a flaw"}).duplicate_of == None
+
 class _FakeResponse:
     """Just enough of an aiohttp response for `submit`."""
 
@@ -317,6 +332,20 @@ def test_submit_a_duplicate_keeps_the_pmcs_own_feedback(monkeypatch):
     assert body["duplicate_of"] == "CVE-2024-12345"
     assert body["response"] == "Thanks for the report!"
 
+
+def test_submit_posts_an_acknowledge_report_to_the_acknowledge_endpoint(monkeypatch):
+    posts = _submit(monkeypatch, {
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "acknowledge",
+        "tag": "2024-03-01 a flaw",
+        "feedback": "We are on it.",
+    })
+
+    url, body = posts[0]
+    assert url == "http://backend:5002/triage/acknowledge"
+    assert body["response"] == "We are on it."
+    assert body["duplicate_of"] is None
+
 def test_submit_does_not_double_the_slash_of_a_backend_url(monkeypatch):
     posts = _submit(
         monkeypatch,
@@ -387,8 +416,9 @@ def test_preview_replies_to_the_report_subject():
 
 def test_preview_has_a_paragraph_for_each_action():
     decisions = _preview().decisions
-    assert set(decisions) == {"accept", "reject", "duplicate"}
+    assert set(decisions) == {"accept", "reject", "duplicate", "acknowledge"}
     assert "Cassandra" in decisions["reject"]
+    assert "acknowledging" in decisions["acknowledge"]
     assert all(text for text in decisions.values())
 
 def test_preview_duplicate_paragraph_names_the_reference():

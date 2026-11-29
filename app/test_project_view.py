@@ -130,6 +130,24 @@ async def test_untriaged_report_gets_a_triage_form(quart_app, monkeypatch):
 
 
 @sync
+async def test_untriaged_report_can_be_acknowledged(quart_app, monkeypatch):
+    _login(monkeypatch)
+    body = await (await quart_app.test_client().get("/project/cassandra")).get_data(as_text=True)
+
+    assert 'type="radio" name="action" value="acknowledge"' in body
+    assert "The PMC is acknowledging the receipt of your report" in body
+
+
+@sync
+async def test_report_not_waiting_for_triage_cannot_be_acknowledged(tmp_path, monkeypatch):
+    quart_app = _build_app(tmp_path, monkeypatch, label="2024-03-01 a flaw wf reporter")
+    _login(monkeypatch)
+    body = await (await quart_app.test_client().get("/project/cassandra")).get_data(as_text=True)
+
+    assert 'value="acknowledge"' not in body
+
+
+@sync
 async def test_triage_form_links_to_allocate_a_cve(quart_app, monkeypatch):
     _login(monkeypatch)
     response = await quart_app.test_client().get("/project/cassandra")
