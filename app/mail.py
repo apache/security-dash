@@ -25,7 +25,7 @@ from typing import Final
 import aiosmtplib
 
 from app import config
-from app.model import AcceptReport, CloseInactiveReport, RejectReport
+from app.model import AcceptReport, AcknowledgeReport, CloseInactiveReport, RejectReport
 
 _SMTP_TIMEOUT: Final[int] = 30
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
@@ -144,6 +144,37 @@ def reject_email(rejection: RejectReport, report: dict):
     res.set_content(f'''Dear {reporter},
 
 Thank you for your report. The PMC has determined that the issue you reported is NOT a vulnerability in {project}.
+{additional_comment}
+
+Kind regards,
+
+{signatory}
+''')
+
+    return res
+
+def acknowledge_email(acknowledgement: AcknowledgeReport, report: dict):
+    pmc = acknowledgement.pmc
+    res = _response(pmc, acknowledgement.sender, acknowledgement.message_id, report)
+
+    if acknowledgement.response:
+        additional_comment = f"\n{acknowledgement.response}\n"
+    else:
+        additional_comment = ""
+
+    reporter, _ = parseaddr(report.get("reply_to") or report["from"])
+
+    # TODO lookup project name mapping
+    project = f"Apache {pmc.capitalize()}"
+
+    if pmc in config.get().pmcs_with_security_emails:
+        signatory = f"{acknowledgement.sender_name}\nSecurity Team member for {project}"
+    else:
+        signatory = f"{acknowledgement.sender_name}\nPMC member for {project}"
+
+    res.set_content(f'''Dear {reporter},
+
+Thank you for your report. The PMC is acknowledging the receipt of your report. We are looking into the issue and will report back with our findings.
 {additional_comment}
 
 Kind regards,
