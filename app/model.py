@@ -27,6 +27,7 @@ class AcceptReport:
     message_id: str
     response: str
     duplicate_of: Optional[str] = None
+    body: Optional[str] = None
 
 @dataclasses.dataclass
 class RejectReport:
@@ -36,6 +37,7 @@ class RejectReport:
     tag: str
     message_id: str
     response: str
+    body: Optional[str] = None
 
 
 @dataclasses.dataclass
@@ -46,3 +48,4 @@ class CloseInactiveReport:
     tag: str
     message_id: str
     response: str
+    body: Optional[str] = None

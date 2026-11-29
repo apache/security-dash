@@ -83,6 +83,10 @@ def accept_email(acceptance: AcceptReport, report: dict):
     res = _response(pmc, acceptance.sender, acceptance.message_id, report)
     res["Security-Dash-Disposition"] = "accept"
 
+    if acceptance.body:
+        res.set_content(acceptance.body)
+        return res
+
     if acceptance.response:
         additional_comment = f"\n{acceptance.response}\n"
     else:
@@ -126,6 +130,10 @@ def reject_email(rejection: RejectReport, report: dict):
     res = _response(pmc, rejection.sender, rejection.message_id, report)
     res["Security-Dash-Disposition"] = "reject"
 
+    if rejection.body:
+        res.set_content(rejection.body)
+        return res
+
     if rejection.response:
         additional_comment = f"\n{rejection.response}\n"
     else:
@@ -156,6 +164,9 @@ Kind regards,
 def close_inactive_email(closure: CloseInactiveReport, report: dict):
     pmc = closure.pmc
     res = _response(pmc, closure.sender, closure.message_id, report)
+    if closure.body:
+        res.set_content(closure.body)
+        return res
     if closure.response:
         additional_comment = f"\n{closure.response}\n"
     else:
