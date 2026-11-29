@@ -202,6 +202,45 @@ async def test_confirmed_report_gets_a_triage_form(tmp_path, monkeypatch):
 
 
 @sync
+async def test_triage_form_offers_the_message_for_editing(quart_app, monkeypatch):
+    _login(monkeypatch)
+    body = await (await quart_app.test_client().get("/project/cassandra")).get_data(as_text=True)
+
+    assert 'name="body"' in body
+    assert f'maxlength="{app_module.triage.MAX_BODY_LENGTH}"' in body
+
+
+@sync
+async def test_form_post_hands_the_edited_body_to_the_notification_api(quart_app, monkeypatch, notification_api):
+    _login(monkeypatch)
+    message = "Dear reporter,\n\nwe are looking into it."
+    await _triage(
+        quart_app.test_client(),
+        {"message_id": MESSAGE_ID, "action": "accept", "tag": "2024-03-01 a flaw", "body": message},
+    )
+
+    decision = notification_api.decisions[0]
+    assert decision.body == message
+
+
+@sync
+async def test_duplicate_with_an_edited_body_needs_no_separate_reference(quart_app, monkeypatch, notification_api):
+    _login(monkeypatch)
+    response = await _triage(
+        quart_app.test_client(),
+        {
+            "message_id": MESSAGE_ID,
+            "action": "duplicate",
+            "tag": "2024-03-01 a flaw",
+            "body": "Dear reporter,\n\nthis is a duplicate of CVE-2024-12345.",
+        },
+    )
+
+    assert response.status_code == 303
+    assert notification_api.decisions[0].action is app_module.triage.TriageAction.DUPLICATE
+
+
+@sync
 async def test_preview_ccs_a_dedicated_security_list_when_the_pmc_has_one(tmp_path, monkeypatch):
     quart_app = _build_app(
         tmp_path, monkeypatch, extra="pmcs_with_security_emails:\n  - cassandra\n"

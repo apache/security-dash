@@ -58,6 +58,39 @@
     });
   }
 
+  function textWithInputs(element) {
+    var text = "";
+    for (var i = 0; i < element.childNodes.length; i++) {
+      var node = element.childNodes[i];
+      if (node.nodeType === 3) {
+        text += node.nodeValue;
+      } else if (node.tagName === "INPUT") {
+        text += node.value || "another report";
+      } else {
+        text += node.textContent;
+      }
+    }
+    return text;
+  }
+
+  // The composed email the reader can start editing from.
+  function defaultMessage(form) {
+    var salutation = form.querySelector(".triage-salutation");
+    var opening = form.querySelector(".triage-opening");
+    var closing = form.querySelector(".triage-closing");
+    var decision = form.querySelector(".triage-if-" + form.dataset.decision);
+    if (!salutation || !opening || !closing || !decision) return "";
+    return salutation.textContent + "\n\n" + opening.textContent + " " +
+      textWithInputs(decision) + "\n\n" + closing.textContent;
+  }
+
+  function fillMessage(form) {
+    var body = form.querySelector('textarea[name="body"]');
+    if (!body) return;
+    var message = defaultMessage(form);
+    if (message) body.value = message;
+  }
+
   function track(form) {
     var chosen = form.querySelector('input[name="action"]:checked');
 
@@ -66,11 +99,13 @@
     if (chosen) {
       // e.g. restored by the browser on a back navigation
       form.dataset.decision = chosen.value;
+      fillMessage(form);
     }
 
     form.addEventListener("change", function (event) {
       if (event.target.name === "action") {
         form.dataset.decision = event.target.value;
+        fillMessage(form);
       }
     });
 

@@ -47,21 +47,30 @@
         <dt>Subject</dt><dd>{{ preview.subject }}</dd>
       </dl>
       <div class="triage-body">
-        <p>{{ preview.salutation }}</p>
-        <p>
-	  <span>{{ preview.opening }}</span>
-	  <span class="triage-if-accept">{{ preview.decisions['accept'] }}</span>
-	  <span class="triage-if-duplicate">{{ preview.duplicate_prefix }}<input type="text" name="duplicate_of" placeholder="e.g. CVE-2024-12345" size="20" />{{ preview.duplicate_suffix }}</span>
-          <span class="triage-if-reject">{{ preview.decisions['reject'] }}</span>
-	</p>
-        <label class="triage-feedback">
-          <textarea name="feedback"
-                    rows="5"
-                    maxlength="{{ max_feedback_length }}"
-                    placeholder="Optionally add additional comments for the reporter here"
-                    aria-label="Optional additional comments for the reporter"></textarea>
+        <div class="triage-default">
+          <p class="triage-salutation">{{ preview.salutation }}</p>
+          <p>
+	    <span class="triage-opening">{{ preview.opening }}</span>
+	    <span class="triage-if-accept">{{ preview.decisions['accept'] }}</span>
+	    <span class="triage-if-duplicate">{{ preview.duplicate_prefix }}<input type="text" name="duplicate_of" placeholder="e.g. CVE-2024-12345" size="20" />{{ preview.duplicate_suffix }}</span>
+            <span class="triage-if-reject">{{ preview.decisions['reject'] }}</span>
+	  </p>
+          <label class="triage-feedback">
+            <textarea name="feedback"
+                      rows="5"
+                      maxlength="{{ max_feedback_length }}"
+                      placeholder="Optionally add additional comments for the reporter here"
+                      aria-label="Optional additional comments for the reporter"></textarea>
+          </label>
+          <p class="triage-closing">{{ preview.closing }}</p>
+        </div>
+        <label class="triage-editor">
+          <textarea name="body"
+                    rows="12"
+                    maxlength="{{ max_body_length }}"
+                    placeholder="The message to the reporter"
+                    aria-label="Message to the reporter"></textarea>
         </label>
-        <p class="triage-closing">{{ preview.closing }}</p>
       </div>
     </div>
 

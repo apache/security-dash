@@ -42,6 +42,7 @@ class TriageAction(enum.StrEnum):
     DUPLICATE = "duplicate"
 
 MAX_FEEDBACK_LENGTH = 10_000
+MAX_BODY_LENGTH = 20_000
 _DUPLICATE_SENTINEL = "\x00"
 MAX_DUPLICATE_OF_LENGTH = 200
 
@@ -174,7 +175,10 @@ class TriageDecision:
     """Feedback for the reporter, as typed by the PMC. May be empty."""
     duplicate_of: str
     """CVE id or reference to the original report. Required when action is
-    DUPLICATE, empty otherwise."""
+    DUPLICATE and the body is empty, empty otherwise."""
+    body: str
+    """The whole message to the reporter, as the PMC edited it. Empty when the
+    notification API should compose its own template."""
     uid: str
     """ASF id of the user who took the decision."""
     name: str
@@ -223,6 +227,13 @@ def parse_decision(
     if len(feedback) > MAX_FEEDBACK_LENGTH:
         raise TriageError(f"feedback is longer than {MAX_FEEDBACK_LENGTH} characters", status=413)
 
+    body = payload.get("body") or ""
+    if not isinstance(body, str):
+        raise TriageError("'body' must be text")
+    body = body.strip()
+    if len(body) > MAX_BODY_LENGTH:
+        raise TriageError(f"body is longer than {MAX_BODY_LENGTH} characters", status=413)
+
     duplicate_of = None
     if action == TriageAction.DUPLICATE:
         duplicate_of = payload.get("duplicate_of") or ""
@@ -231,7 +242,7 @@ def parse_decision(
         duplicate_of = duplicate_of.strip()
         if len(duplicate_of) > MAX_DUPLICATE_OF_LENGTH:
             raise TriageError(f"'duplicate_of' is longer than {MAX_DUPLICATE_OF_LENGTH} characters", status=413)
-        if not duplicate_of:
+        if not duplicate_of and not body:
             raise TriageError("'duplicate_of' is required when action is 'duplicate'")
 
     return TriageDecision(
@@ -240,6 +251,7 @@ def parse_decision(
         action=action,
         feedback=feedback,
         duplicate_of=duplicate_of,
+        body=body,
         uid=uid,
         name=name,
         at=now or datetime.datetime.now(tz=datetime.timezone.utc),
@@ -260,6 +272,8 @@ class AcceptReport:
     response: str
     """Feedback for the reporter; may be empty."""
     duplicate_of: str
+    body: str
+    """The whole message to the reporter; empty to let the API compose it."""
 
 @dataclasses.dataclass(frozen=True)
 class RejectReport:
@@ -276,6 +290,8 @@ class RejectReport:
     response: str
     """Feedback for the reporter; may be empty."""
     duplicate_of: str
+    body: str
+    """The whole message to the reporter; empty to let the API compose it."""
 
 _ENDPOINTS: dict[TriageAction, tuple[str, type]] = {
     TriageAction.ACCEPT: ("/triage/accept", AcceptReport),
@@ -307,6 +323,7 @@ async def submit(decision: TriageDecision) -> None:
         message_id=decision.report.message_id,
         response=decision.feedback,
         duplicate_of=decision.duplicate_of,
+        body=decision.body,
     )
 
     timeout = aiohttp.ClientTimeout(total=SUBMIT_TIMEOUT_SECONDS)

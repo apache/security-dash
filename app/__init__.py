@@ -205,6 +205,7 @@ async def _incubator(podlings: list[str]):
             key=lambda row: (-row[1], -row[2], row[0])),
         podling_sections=podling_sections,
         max_feedback_length=triage.MAX_FEEDBACK_LENGTH,
+        max_body_length=triage.MAX_BODY_LENGTH,
         message_preview=triage.message_preview,
         pmcs_with_subprojects=config.get().pmcs_with_subprojects)
 
@@ -220,6 +221,7 @@ async def project(project: str):
         debt_constant=statistics.DEBT_CONSTANT,
         sections=_sections(r),
         max_feedback_length=triage.MAX_FEEDBACK_LENGTH,
+        max_body_length=triage.MAX_BODY_LENGTH,
         message_preview=triage.message_preview,
         show_subproject=project in config.get().pmcs_with_subprojects or project == "security")
 
