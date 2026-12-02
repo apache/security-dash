@@ -38,7 +38,7 @@ class ImapError(Exception):
     pass
 
 # RFC 6154 special-use mailboxes (and Gmail's \Important): system labels,
-# never renamed through this API.
+# never renamed or merged through this API.
 _SPECIAL_USE = {b"\\all", b"\\archive", b"\\drafts", b"\\flagged",
                 b"\\junk", b"\\sent", b"\\trash", b"\\important"}
 # Not actual labels (e.g. an implied parent of 'foo/bar').
@@ -148,6 +148,30 @@ class Mailboxes:
         typ, data = self._conn.rename(_quote(encode_mailbox(old)), _quote(encode_mailbox(new)))
         if typ != "OK":
             raise ImapError(f"RENAME {old!r} to {new!r} failed: {data!r}")
+
+    def copy_all(self, source: str, target: str) -> None:
+        """Copy every message in `source` to `target`.
+
+        On Gmail this adds the target label to the messages (adding it
+        again is a no-op).
+        """
+        typ, data = self._conn.select(_quote(encode_mailbox(source)), readonly=True)
+        if typ != "OK":
+            raise ImapError(f"EXAMINE {source!r} failed: {data!r}")
+        try:
+            if int(data[0]) > 0:
+                typ, data = self._conn.uid("COPY", "1:*", _quote(encode_mailbox(target)))
+                if typ != "OK":
+                    raise ImapError(f"COPY from {source!r} to {target!r} failed: {data!r}")
+        finally:
+            self._conn.close()
+
+    def delete(self, name: str) -> None:
+        """Delete mailbox `name`. On Gmail this removes the label; the
+        messages themselves stay (in All Mail and their other labels)."""
+        typ, data = self._conn.delete(_quote(encode_mailbox(name)))
+        if typ != "OK":
+            raise ImapError(f"DELETE {name!r} failed: {data!r}")
 
 @contextmanager
 def connect(cfg: ImapConfig):

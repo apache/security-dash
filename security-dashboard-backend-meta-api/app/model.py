@@ -47,5 +47,22 @@ class RenameLabel(Change):
     old_name: str
     new_name: str
 
-    message_id: str
+    message_id: str | None = None
     """Message-ID of a message in the thread to be renamed. Not used yet."""
+
+@dataclasses.dataclass(kw_only=True)
+class MergeReports(Change):
+    # Reports are identified by name (the implementation keeps each one
+    # as a Gmail label of that name).
+
+    source: str
+    """The report whose entries are moved; removed afterwards"""
+
+    source_message_id: str | None = None
+    """Message-ID of a message in the source report. Not used yet."""
+
+    target: str
+    """The report the entries are moved into"""
+
+    target_message_id: str | None = None
+    """Message-ID of a message in the target report. Not used yet."""

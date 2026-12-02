@@ -27,8 +27,10 @@ import quart_schema
 
 from app import config
 from app.config import AppConfig
-from app.model import RenameLabel
-from app.rename import RenameError, rename_label
+from app.merge import merge_reports
+from app.model import MergeReports, RenameLabel
+from app.rename import rename_label
+from app.target import ChangeError
 
 def _ensure_state_dir(app_config: AppConfig) -> None:
     state_dir_path = app_config.state_dir_path
@@ -60,11 +62,26 @@ async def labels_rename(data: RenameLabel):
         # the Gmail and git calls are synchronous), so keep it off the
         # event loop.
         await asyncio.to_thread(rename_label, target_dir, app_config.imap, data, data.old_name, data.new_name)
-    except RenameError as e:
+    except ChangeError as e:
         print(f"rename '{data.old_name}' to '{data.new_name}' by {data.user} via {data.tool} refused: {e.message}")
         quart.abort(e.status, e.message)
         return
     print(f"renamed '{data.old_name}' to '{data.new_name}' by {data.user} via {data.tool}")
+    return quart.jsonify({'success': True})
+
+@API.route("/reports/merge", methods=["POST"])
+@quart_schema.validate_request(MergeReports)
+async def reports_merge(data: MergeReports):
+    app_config = config.get()
+    target_dir = str(app_config.data_dir_path)
+    try:
+        # Blocking, like rename.
+        await asyncio.to_thread(merge_reports, target_dir, app_config.imap, data, data.source, data.target)
+    except ChangeError as e:
+        print(f"merge report '{data.source}' into '{data.target}' by {data.user} via {data.tool} refused: {e.message}")
+        quart.abort(e.status, e.message)
+        return
+    print(f"merged report '{data.source}' into '{data.target}' by {data.user} via {data.tool}")
     return quart.jsonify({'success': True})
 
 def _register_routes(quart_app: asfquart.base.QuartApp) -> None:

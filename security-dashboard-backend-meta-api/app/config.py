@@ -47,7 +47,7 @@ class ImapConfig(pydantic.BaseModel):
 
 class AppConfig(pydantic.BaseModel):
     imap: ImapConfig
-    """Mailbox access for renaming labels (see app/imap.py)"""
+    """Mailbox access for renaming and merging labels (see app/imap.py)"""
 
     data_dir: str
     """The target directory the watch-* jobs populate (email-classification)"""
