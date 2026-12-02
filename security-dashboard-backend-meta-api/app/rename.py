@@ -36,7 +36,7 @@ import subprocess
 from typing import Callable
 
 from security_dashboard_common.label_names import CACHE_FILE_PREFIX, LEDGER_FILENAME, validate_label_name
-from security_dashboard_common.target_lock import target_lock
+from security_dashboard_common.target_lock import GitError, target_lock
 
 from app import imap
 from app.config import ImapConfig
@@ -58,24 +58,47 @@ def rename_label(target_dir: str, imap_cfg: ImapConfig, change: Change, old: str
     if old == new:
         raise RenameError(400, "old and new label name are identical")
 
-    with target_lock(target_dir, change.tool, f"Rename label '{old}' to '{new}'", change.commit_details()):
-        try:
-            with imap.connect(imap_cfg) as mailboxes:
-                _rename_locked(target_dir, mailboxes, old, new)
-        except imap.ImapError as e:
-            raise RenameError(502, f"IMAP: {e}")
+    title = f"Rename label '{old}' to '{new}'"
+    try:
+        with target_lock(target_dir, change.tool, title, change.commit_details(), strict=True):
+            if not imap_cfg.enabled:
+                _rename_locked(target_dir, None, old, new)
+                return
+            try:
+                with imap.connect(imap_cfg) as mailboxes:
+                    _rename_locked(target_dir, mailboxes, old, new)
+            except imap.ImapError as e:
+                raise RenameError(502, f"IMAP: {e}")
+    except GitError as e:
+        # Committing leftovers before the rename, or git mv during it,
+        # failed: nothing was changed (or it was rolled back). Or
+        # committing the rename failed: then it is done (in the mailbox
+        # too, unless IMAP is disabled) but uncommitted; the next lock
+        # holder commits it.
+        raise RenameError(500, f"git: {e}")
 
-def _rename_locked(target_dir: str, mailboxes: "imap.Mailboxes", old: str, new: str) -> None:
-    # Check upstream while holding the lock, so watch-label-renames
-    # can't process a concurrent rename in between.
-    kind = mailboxes.kind(old)
-    if kind is None:
-        raise RenameError(404, f"label {old!r} not found")
-    if kind != "user":
-        raise RenameError(400, f"label {old!r} is not a user label")
-    if mailboxes.kind(new) is not None:
-        raise RenameError(409, f"label {new!r} already exists")
-    if mailboxes.has_children(old):
+def _rename_locked(target_dir: str, mailboxes: "imap.Mailboxes | None", old: str, new: str) -> None:
+    """With mailboxes None (IMAP disabled), only the target directory is
+    changed, and the checks are made against it instead."""
+    if mailboxes is not None:
+        # Check upstream while holding the lock, so watch-label-renames
+        # can't process a concurrent rename in between.
+        kind = mailboxes.kind(old)
+        if kind is None:
+            raise RenameError(404, f"label {old!r} not found")
+        if kind != "user":
+            raise RenameError(400, f"label {old!r} is not a user label")
+        if mailboxes.kind(new) is not None:
+            raise RenameError(409, f"label {new!r} already exists")
+        has_children = mailboxes.has_children(old)
+    else:
+        names = _local_label_names(target_dir)
+        if old not in names and not os.path.isfile(os.path.join(target_dir, f"{old}.json")):
+            raise RenameError(404, f"label {old!r} not found in the target directory")
+        if new in names:
+            raise RenameError(409, f"label {new!r} already exists in the target directory")
+        has_children = any(n.startswith(old + "/") for n in names) or os.path.isdir(os.path.join(target_dir, old))
+    if has_children:
         # IMAP RENAME would move 'old/...' along, but the target
         # directory and caches would then need the same for every child;
         # keep it simple and refuse.
@@ -95,7 +118,8 @@ def _rename_locked(target_dir: str, mailboxes: "imap.Mailboxes", old: str, new: 
         # If the server applies this but the reply is lost, we roll back
         # locally; watch-label-renames then sees an ordinary upstream
         # rename and moves the file itself.
-        mailboxes.rename(old, new)
+        if mailboxes is not None:
+            mailboxes.rename(old, new)
     except BaseException:
         for step in reversed(undo):
             try:
@@ -106,7 +130,13 @@ def _rename_locked(target_dir: str, mailboxes: "imap.Mailboxes", old: str, new: 
                 print(f"rollback step failed: {e}")
         raise
 
+def _git_mv(target_dir: str, src: str, dst: str) -> None:
+    result = subprocess.run(["git", "mv", "--", src, dst], cwd=target_dir)
+    if result.returncode != 0:
+        raise GitError(f"git mv '{src}' '{dst}' failed (status code {result.returncode})")
+
 def _git_or_replace(target_dir: str, src: str, dst: str) -> None:
+    # Rollback only: get the file back in place even if git fails.
     result = subprocess.run(["git", "mv", "--", src, dst], cwd=target_dir)
     if result.returncode != 0:
         print(f"git mv '{src}' '{dst}' failed (status code {result.returncode}), just moving")
@@ -129,7 +159,7 @@ def _move_label_file(target_dir: str, old: str, new: str, undo: list) -> None:
     os.makedirs(os.path.dirname(os.path.join(target_dir, dst)), exist_ok=True)
     undo.append(lambda: [os.rmdir(d) for d in created])
 
-    _git_or_replace(target_dir, src, dst)
+    _git_mv(target_dir, src, dst)
     undo.append(lambda: _git_or_replace(target_dir, dst, src))
 
 def _cache_files(target_dir: str) -> list[str]:
@@ -138,6 +168,18 @@ def _cache_files(target_dir: str) -> list[str]:
         for fn in os.listdir(target_dir)
         if fn.startswith(CACHE_FILE_PREFIX) and fn.endswith(".json")
     )
+
+def _local_label_names(target_dir: str) -> set[str]:
+    """Label names known to the label caches and the ledger."""
+    names: set[str] = set()
+    for path in _cache_files(target_dir):
+        with open(path) as f:
+            names.update(json.load(f).values())
+    ledger = os.path.join(target_dir, LEDGER_FILENAME)
+    if os.path.isfile(ledger):
+        with open(ledger) as f:
+            names.update(e.get("name") for e in json.load(f).values())
+    return names
 
 def _update_json(path: str, undo: list, change: Callable[[dict], bool]) -> None:
     """Apply `change` to the JSON object in `path`; rewrite it if it returns True.

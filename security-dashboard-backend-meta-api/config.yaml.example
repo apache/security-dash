@@ -1,6 +1,9 @@
 data_dir: ../email-classification
 state_dir: ./state
 imap:
+  # false: renames only change data_dir (the git repo), not the mailbox
+  # labels; user and oauth may then be left out
+  # enabled: true
   user: security-dashboard@example.org
   oauth:
     client_id: ...

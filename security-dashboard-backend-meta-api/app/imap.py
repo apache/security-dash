@@ -152,6 +152,7 @@ class Mailboxes:
 @contextmanager
 def connect(cfg: ImapConfig):
     """Yields a logged-in Mailboxes. Raises ImapError on connection/login failure."""
+    assert cfg.enabled and cfg.user is not None and cfg.oauth is not None
     host, port, user = cfg.host, cfg.port, cfg.user
     try:
         conn = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=60)

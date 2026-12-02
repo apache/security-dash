@@ -15,6 +15,9 @@ from contextlib import contextmanager
 # let two processes lock two different inodes).
 LOCK_FILENAME = ".security-dashboard-backend.lock"
 
+class GitError(Exception):
+    pass
+
 def _git(target_dir, *args):
     return subprocess.run(["git", *args], cwd=target_dir).returncode
 
@@ -25,28 +28,34 @@ def _git_commit_all(target_dir, message, trailers=()):
     # behind). Only ever called while holding the lock, so it can't race
     # another writer's git operations.
     #
-    # Failures are reported, not raised: whatever we fail to commit is
-    # picked up by the next lock holder.
+    # Raises GitError on failure; whatever we fail to commit is picked up
+    # by the next lock holder.
     status = _git(target_dir, "add", "-A", "--", ".")
     if status != 0:
-        print(f"git add in {target_dir} failed (status code {status})")
-        return
+        raise GitError(f"git add in {target_dir} failed (status code {status})")
     # Exit status 1 means there are staged changes; skip empty commits.
     status = _git(target_dir, "diff", "--cached", "--quiet", "--", ".")
     if status == 0:
         return
     if status != 1:
-        print(f"git diff in {target_dir} failed (status code {status})")
-        return
+        raise GitError(f"git diff in {target_dir} failed (status code {status})")
     # --trailer lets git merge them into a trailer block the message
     # may already end with.
     trailer_args = [arg for t in trailers for arg in ("--trailer", t)]
     status = _git(target_dir, "commit", "--quiet", "-m", message, *trailer_args, "--", ".")
     if status != 0:
-        print(f"git commit in {target_dir} failed (status code {status})")
+        raise GitError(f"git commit in {target_dir} failed (status code {status})")
+
+def _commit(target_dir, message, trailers=(), strict=False):
+    try:
+        _git_commit_all(target_dir, message, trailers)
+    except GitError as e:
+        if strict:
+            raise
+        print(e)
 
 @contextmanager
-def target_lock(target_dir, holder, title=None, details=None):
+def target_lock(target_dir, holder, title=None, details=None, strict=False):
     # holder: the tool taking the lock, used in commit messages. Must be a
     # single line.
     # title: optional subject for the commit of this holder's changes,
@@ -54,6 +63,11 @@ def target_lock(target_dir, holder, title=None, details=None):
     # trailer. Without it, the subject is 'Changes by <holder>'.
     # details: optional body for that commit (e.g. who requested the
     # change and why).
+    # strict: raise GitError when committing fails, instead of only
+    # reporting it. If committing what the previous holder left behind
+    # fails, the body doesn't run; if committing this holder's changes
+    # fails, they stay in the tree, uncommitted. An exception from the
+    # body takes precedence over a commit failure after it.
     path = os.path.join(target_dir, LOCK_FILENAME)
     # Python opens fds non-inheritable, so git subprocesses started while
     # holding the lock don't keep it alive after we release it.
@@ -67,17 +81,19 @@ def target_lock(target_dir, holder, title=None, details=None):
         # Commit anything left uncommitted since the last holder released
         # the lock (a holder that crashed, or manual edits), so that the
         # commit we make on release only holds this holder's changes.
-        _git_commit_all(target_dir, f"Uncommitted changes found by {holder}")
+        _commit(target_dir, f"Uncommitted changes found by {holder}", strict=strict)
+        message = title or f"Changes by {holder}"
+        if details:
+            message += f"\n\n{details}"
+        trailers = [f"Via: {holder}"] if title else []
         try:
             yield
-        finally:
+        except BaseException:
             # Also on an exception: every file is written atomically, so
             # the tree holds only complete files even after a partial batch.
-            message = title or f"Changes by {holder}"
-            if details:
-                message += f"\n\n{details}"
-            trailers = [f"Via: {holder}"] if title else []
-            _git_commit_all(target_dir, message, trailers)
+            _commit(target_dir, message, trailers)
+            raise
+        _commit(target_dir, message, trailers, strict=strict)
     finally:
         # Closing the fd releases the lock.
         os.close(fd)

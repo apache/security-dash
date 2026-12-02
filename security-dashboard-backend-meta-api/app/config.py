@@ -30,10 +30,20 @@ class ImapOAuthConfig(pydantic.BaseModel):
     refresh_token: str
 
 class ImapConfig(pydantic.BaseModel):
+    enabled: bool = True
+    """When false, renames only change the target directory (git repo),
+    not the labels in the mailbox."""
+
     host: str = "imap.gmail.com"
     port: int = 993
-    user: str
-    oauth: ImapOAuthConfig
+    user: str | None = None
+    oauth: ImapOAuthConfig | None = None
+
+    @pydantic.model_validator(mode="after")
+    def _check_credentials(self) -> "ImapConfig":
+        if self.enabled and (self.user is None or self.oauth is None):
+            raise ValueError("imap.user and imap.oauth are required unless imap.enabled is false")
+        return self
 
 class AppConfig(pydantic.BaseModel):
     imap: ImapConfig
