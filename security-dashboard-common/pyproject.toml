@@ -1,0 +1,12 @@
+[project]
+name = "security-dashboard-common"
+version = "0.1.0"
+description = "Target lock and label name rules shared by the watch-* jobs and the meta-api"
+license = "Apache-2.0"
+requires-python = ">= 3.12"
+# Standard library only: keep it that way, see __init__.py.
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

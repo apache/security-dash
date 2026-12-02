@@ -3,7 +3,7 @@ load_dotenv()
 
 from gmail_gcloud_subscriber import gmail_subscribe
 from gmail_label_cache import refresh_label_cache, validate_label_name, delete_label_file
-from target_lock import target_lock
+from security_dashboard_common.target_lock import target_lock
 from optparse import OptionParser
 import os
 import threading

@@ -11,7 +11,8 @@ from googleapiclient.errors import HttpError
 from gmail_gcloud import gmail_service, history, messages_by_label
 from gmail_gcloud_subscriber import gmail_subscribe
 from gmail_label_cache import refresh_label_cache, get_label_by_name, get_label_by_id, get_labels_by_prefix, validate_label_name, delete_label_file
-from target_lock import target_lock
+from security_dashboard_common.target_lock import target_lock
+from security_dashboard_common.label_names import LEDGER_FILENAME
 import threading
 from optparse import OptionParser
 import os
@@ -114,7 +115,7 @@ def refresh_thread(label, holder):
 # batch that died partway (typically on the rate limit) skip the labels it
 # already finished, instead of replaying the whole batch and burning the same
 # quota again.
-_LEDGER_PATH = f"{options.target}/refreshed_labels.json"
+_LEDGER_PATH = f"{options.target}/{LEDGER_FILENAME}"
 
 def _load_ledger():
     try:

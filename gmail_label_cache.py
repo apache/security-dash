@@ -1,30 +1,9 @@
 from gmail_gcloud import gmail_service
 from googleapiclient.errors import HttpError
+from security_dashboard_common.label_names import CACHE_FILE_PREFIX, validate_label_name
 import json
 import os
 import subprocess
-
-_LABEL_NAME_EXTRA_CHARS = set("., /-_():=+#")
-
-def validate_label_name(name):
-    """Reject label names that would escape a target directory when used as a relative path.
-
-    Raises ValueError on disallowed characters, absolute paths, or any '.'/'..'/empty
-    path components. Uses an exception rather than `assert` so the check still runs
-    under `python -O`.
-    """
-    if not name:
-        raise ValueError(f"label name is empty")
-    if not name[0].isalnum():
-        raise ValueError(f"label name must start with alphanumeric")
-    for c in name:
-        if not (c.isalnum() or c in _LABEL_NAME_EXTRA_CHARS):
-            raise ValueError(f"label name {name!r} contains disallowed character {c!r}")
-    if name.startswith("/"):
-        raise ValueError(f"label name {name!r} must not be absolute")
-    for part in name.split("/"):
-        if part in ("", ".", ".."):
-            raise ValueError(f"label name {name!r} contains invalid path component {part!r}")
 
 def delete_label_file(target_dir, name):
     """Remove a label's classification file from target_dir.
@@ -49,7 +28,7 @@ labels = {}
 def _cache_path(target_dir, tool):
     if not tool or "/" in tool or tool.startswith("."):
         raise ValueError(f"invalid cache tool name {tool!r}")
-    return os.path.join(target_dir, f"gmail_label_cache-{tool}.json")
+    return os.path.join(target_dir, f"{CACHE_FILE_PREFIX}{tool}.json")
 
 def _load_labels(target_dir, tool):
     try:

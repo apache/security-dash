@@ -1,0 +1,2 @@
+data_dir: ./email-classification
+state_dir: ./state

@@ -1,0 +1,101 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Security dashboard 'meta' API: administrative actions on the tracked data"""
+
+import asyncio
+import os
+import pathlib
+
+import asfquart
+import dotenv
+import quart
+import quart_schema
+
+from app import config
+from app.config import AppConfig
+from app.model import RenameLabel
+from app.rename import RenameError, rename_label
+
+def _ensure_state_dir(app_config: AppConfig) -> None:
+    state_dir_path = app_config.state_dir_path
+    if not state_dir_path.exists():
+        state_dir_path.mkdir(parents=True)
+    elif not state_dir_path.is_dir():
+        raise NotADirectoryError(f"State directory '{state_dir_path}' is not a directory")
+
+API = quart.Blueprint(
+        "client",
+        __name__,
+        url_prefix="/",
+)
+
+@API.errorhandler(quart_schema.RequestSchemaValidationError)
+async def log_schema_error(e: quart_schema.RequestSchemaValidationError):
+    print(
+        f"quart schema error on {quart.request.path}: {e.validation_error}"
+    )
+    return e
+
+@API.route("/labels/rename", methods=["POST"])
+@quart_schema.validate_request(RenameLabel)
+async def labels_rename(data: RenameLabel):
+    target_dir = str(config.get().data_dir_path)
+    try:
+        # Blocking (the lock may be held for a while by a watch-* job, and
+        # the Gmail and git calls are synchronous), so keep it off the
+        # event loop.
+        await asyncio.to_thread(rename_label, target_dir, data.old_name, data.new_name)
+    except RenameError as e:
+        print(f"rename '{data.old_name}' to '{data.new_name}' refused: {e.message}")
+        quart.abort(e.status, e.message)
+        return
+    print(f"renamed '{data.old_name}' to '{data.new_name}'")
+    return quart.jsonify({'success': True})
+
+def _register_routes(quart_app: asfquart.base.QuartApp) -> None:
+    quart_schema.QuartSchema(
+        quart_app,
+        openapi_path=None,
+        swagger_ui_path=None,
+        convert_casing=True,
+    )
+
+    quart_app.register_blueprint(API)
+
+def create_app(test_environment: bool = False) -> asfquart.base.QuartApp:
+    app_dir = None
+    cfg_file = asfquart.base.CONFIG_FNAME
+
+    app_path = pathlib.Path(os.getcwd())
+    # IMAP credentials (see app/imap.py)
+    dotenv.load_dotenv(app_path / ".env")
+    app_config = config.load_app_config(app_path / cfg_file)
+
+    if not test_environment:
+        _ensure_state_dir(app_config)
+        token_file = str((app_config.state_dir_path / "apptoken.txt").absolute())
+    else:
+        token_file = None
+
+    quart_app = asfquart.construct("security-dashboard-meta-api", app_dir, cfg_file, token_file)
+
+    config.setup_app_config(quart_app, app_config)
+
+    _register_routes(quart_app)
+
+    return quart_app

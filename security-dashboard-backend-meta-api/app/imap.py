@@ -1,0 +1,178 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Label (mailbox) access over IMAP.
+
+Gmail exposes each label as an IMAP mailbox, with '/' as the hierarchy
+delimiter, so renaming the mailbox renames the label.
+
+Authentication is either LOGIN with IMAP_PASSWORD (e.g. a Gmail app
+password), or, when that is unset, XOAUTH2 with a token obtained from the
+GMAIL_OAUTH_* refresh token (which then needs the https://mail.google.com/
+scope: Gmail has no narrower scope that allows IMAP).
+"""
+
+import base64
+import imaplib
+import os
+import re
+import ssl
+from contextlib import contextmanager
+
+class ImapError(Exception):
+    pass
+
+# RFC 6154 special-use mailboxes (and Gmail's \Important): system labels,
+# never renamed through this API.
+_SPECIAL_USE = {b"\\all", b"\\archive", b"\\drafts", b"\\flagged",
+                b"\\junk", b"\\sent", b"\\trash", b"\\important"}
+# Not actual labels (e.g. an implied parent of 'foo/bar').
+_NOT_A_LABEL = {b"\\noselect", b"\\nonexistent"}
+
+def encode_mailbox(name: str) -> str:
+    """Encode a mailbox name in IMAP modified UTF-7 (RFC 3501 5.1.3)."""
+    out = []
+    pending = []
+
+    def flush():
+        if pending:
+            b64 = base64.b64encode("".join(pending).encode("utf-16-be")).decode("ascii")
+            out.append("&" + b64.rstrip("=").replace("/", ",") + "-")
+            pending.clear()
+
+    for c in name:
+        if 0x20 <= ord(c) <= 0x7e:
+            flush()
+            out.append("&-" if c == "&" else c)
+        else:
+            pending.append(c)
+    flush()
+    return "".join(out)
+
+def decode_mailbox(name: str) -> str:
+    """Decode an IMAP modified UTF-7 mailbox name."""
+    def replace(m):
+        b64 = m.group(1)
+        if not b64:
+            return "&"
+        b64 = b64.replace(",", "/")
+        return base64.b64decode(b64 + "=" * (-len(b64) % 4)).decode("utf-16-be")
+    return re.sub(r"&([A-Za-z0-9+,]*)-", replace, name)
+
+def _quote(s: str) -> str:
+    # imaplib sends arguments verbatim
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def _unquote(s: bytes) -> bytes:
+    if s.startswith(b'"') and s.endswith(b'"'):
+        return re.sub(rb"\\(.)", rb"\1", s[1:-1])
+    return s
+
+_LIST_RE = re.compile(rb'\((?P<flags>[^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (?P<name>.*)$', re.I)
+
+def _parse_list(data) -> list[tuple[set[bytes], str]]:
+    """Parse imaplib LIST data into (lowercased flags, decoded name) pairs."""
+    result = []
+    for item in data:
+        if item is None:
+            # imaplib's representation of an empty result
+            continue
+        if isinstance(item, tuple):
+            # name sent as a literal: (b'(flags) "/" {n}', b'name')
+            head, name = item[0], item[1]
+            m = _LIST_RE.match(head)
+        else:
+            m = _LIST_RE.match(item)
+            name = _unquote(m.group("name")) if m else b""
+        if not m:
+            raise ImapError(f"unexpected LIST response {item!r}")
+        flags = {f.lower() for f in m.group("flags").split()}
+        result.append((flags, decode_mailbox(name.decode("ascii"))))
+    return result
+
+def _oauth_token() -> str:
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+
+    creds = Credentials(
+        token=None,
+        refresh_token=os.getenv("GMAIL_OAUTH_REFRESH_TOKEN"),
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=os.getenv("GMAIL_OAUTH_CLIENT_ID"),
+        client_secret=os.getenv("GMAIL_OAUTH_CLIENT_SECRET"),
+        scopes=["https://mail.google.com/"],
+    )
+    creds.refresh(Request())
+    return creds.token
+
+class Mailboxes:
+    def __init__(self, conn: imaplib.IMAP4):
+        self._conn = conn
+
+    def _list(self, pattern: str) -> list[tuple[set[bytes], str]]:
+        typ, data = self._conn.list('""', _quote(pattern))
+        if typ != "OK":
+            raise ImapError(f"LIST {pattern!r} failed: {data!r}")
+        return _parse_list(data)
+
+    def kind(self, name: str) -> str | None:
+        """'user' for a renameable label, 'system' for INBOX/special-use, None if absent."""
+        for flags, found in self._list(encode_mailbox(name)):
+            if found != name or flags & _NOT_A_LABEL:
+                continue
+            if name.upper() == "INBOX" or name.startswith("[") or flags & _SPECIAL_USE:
+                return "system"
+            return "user"
+        return None
+
+    def has_children(self, name: str) -> bool:
+        # '%' matches one hierarchy level; any child at all is enough.
+        return bool(self._list(encode_mailbox(name) + "/%"))
+
+    def rename(self, old: str, new: str) -> None:
+        typ, data = self._conn.rename(_quote(encode_mailbox(old)), _quote(encode_mailbox(new)))
+        if typ != "OK":
+            raise ImapError(f"RENAME {old!r} to {new!r} failed: {data!r}")
+
+@contextmanager
+def connect():
+    """Yields a logged-in Mailboxes. Raises ImapError on connection/login failure."""
+    host = os.getenv("IMAP_HOST", "imap.gmail.com")
+    port = int(os.getenv("IMAP_PORT", "993"))
+    user = os.getenv("IMAP_USER")
+    if not user:
+        raise ImapError("IMAP_USER is not set")
+    try:
+        conn = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=60)
+    except (OSError, imaplib.IMAP4.error) as e:
+        raise ImapError(f"connecting to {host}:{port} failed: {e}")
+    try:
+        try:
+            password = os.getenv("IMAP_PASSWORD")
+            if password:
+                conn.login(user, password)
+            else:
+                token = _oauth_token()
+                conn.authenticate("XOAUTH2", lambda _: f"user={user}\x01auth=Bearer {token}\x01\x01".encode())
+        except imaplib.IMAP4.error as e:
+            raise ImapError(f"login as {user} failed: {e}")
+        yield Mailboxes(conn)
+    finally:
+        try:
+            conn.logout()
+        except Exception:
+            pass

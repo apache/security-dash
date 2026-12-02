@@ -1,0 +1,21 @@
+[project]
+name = "security-dashboard-backend-meta-api"
+version = "0.1.0"
+license = "Apache-2.0"
+# 3.12 is what infra provides at the time of writing
+requires-python = ">= 3.12"
+
+dependencies = [
+  "asfquart",
+  # only for XOAUTH2 to Gmail IMAP; not needed with IMAP_PASSWORD
+  "google-auth",
+  "hypercorn",
+  "pydantic~=2.11",
+  "python-dotenv",
+  "pyyaml",
+  "quart-schema[pydantic]~=0.21",
+  "security-dashboard-common",
+]
+
+[tool.uv.sources]
+security-dashboard-common = { workspace = true }

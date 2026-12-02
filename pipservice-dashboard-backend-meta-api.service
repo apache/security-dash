@@ -1,0 +1,22 @@
+[Unit]
+Description=ASF Security Dashboard Backend meta API
+
+[Service]
+Environment=PYTHONUNBUFFERED=1
+Environment=UV_PYTHON=/usr/bin/python3
+Environment=UV_PYTHON_DOWNLOADS=never
+Environment=HOME=/root
+Type=exec
+WorkingDirectory=/opt/dashboard-backend-meta-api
+PIDFile=/opt/dashboard-backend-meta-api/security-dashboard-backend-meta-api/state/dashboard-backend-meta-api.pid
+ExecStart=/usr/local/bin/uv run --frozen --directory security-dashboard-backend-meta-api hypercorn --access-logfile - app:create_app() -b 127.0.0.1:5003
+ExecReload=/bin/kill -SIGINT $MAINPID
+Restart=always
+MountAPIVFS=yes
+TemporaryFileSystem=/
+PrivateDevices=yes
+BindReadOnlyPaths=/usr /opt/dashboard-backend-meta-api /opt/pipx/venvs/uv /lib /lib64 /bin /sbin /etc/resolv.conf /etc/nsswitch.conf /etc/ssl/certs -/root/.gitconfig
+BindPaths=/opt/email-classification /opt/dashboard-backend-meta-api/security-dashboard-backend-meta-api/state
+
+[Install]
+WantedBy=multi-user.target

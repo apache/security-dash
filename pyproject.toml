@@ -2,10 +2,24 @@
 name = "security-dashboard-backend"
 version = "0.1.0"
 license = "Apache-2.0"
+# 3.12 is what infra provides at the time of writing
+requires-python = ">= 3.12"
 
 dependencies = [
   "python-dotenv",
   "google-auth-oauthlib",
   "google-api-python-client",
   "google-cloud-pubsub",
+  "security-dashboard-common",
+]
+
+[tool.uv.sources]
+security-dashboard-common = { workspace = true }
+
+# security-dashboard-backend-api is deliberately not a member: it shares
+# no code with the rest and is deployed on its own with its own uv.lock.
+[tool.uv.workspace]
+members = [
+  "security-dashboard-common",
+  "security-dashboard-backend-meta-api",
 ]
