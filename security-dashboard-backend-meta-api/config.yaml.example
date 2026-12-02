@@ -1,2 +1,8 @@
-data_dir: ./email-classification
+data_dir: ../email-classification
 state_dir: ./state
+imap:
+  user: security-dashboard@example.org
+  oauth:
+    client_id: ...
+    client_secret: ...
+    refresh_token: ...

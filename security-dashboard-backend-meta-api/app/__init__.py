@@ -22,7 +22,6 @@ import os
 import pathlib
 
 import asfquart
-import dotenv
 import quart
 import quart_schema
 
@@ -54,12 +53,13 @@ async def log_schema_error(e: quart_schema.RequestSchemaValidationError):
 @API.route("/labels/rename", methods=["POST"])
 @quart_schema.validate_request(RenameLabel)
 async def labels_rename(data: RenameLabel):
-    target_dir = str(config.get().data_dir_path)
+    app_config = config.get()
+    target_dir = str(app_config.data_dir_path)
     try:
         # Blocking (the lock may be held for a while by a watch-* job, and
         # the Gmail and git calls are synchronous), so keep it off the
         # event loop.
-        await asyncio.to_thread(rename_label, target_dir, data.old_name, data.new_name)
+        await asyncio.to_thread(rename_label, target_dir, app_config.imap, data.old_name, data.new_name)
     except RenameError as e:
         print(f"rename '{data.old_name}' to '{data.new_name}' refused: {e.message}")
         quart.abort(e.status, e.message)
@@ -82,8 +82,6 @@ def create_app(test_environment: bool = False) -> asfquart.base.QuartApp:
     cfg_file = asfquart.base.CONFIG_FNAME
 
     app_path = pathlib.Path(os.getcwd())
-    # IMAP credentials (see app/imap.py)
-    dotenv.load_dotenv(app_path / ".env")
     app_config = config.load_app_config(app_path / cfg_file)
 
     if not test_environment:

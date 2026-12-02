@@ -20,18 +20,19 @@
 Gmail exposes each label as an IMAP mailbox, with '/' as the hierarchy
 delimiter, so renaming the mailbox renames the label.
 
-Authentication is either LOGIN with IMAP_PASSWORD (e.g. a Gmail app
-password), or, when that is unset, XOAUTH2 with a token obtained from the
-GMAIL_OAUTH_* refresh token (which then needs the https://mail.google.com/
-scope: Gmail has no narrower scope that allows IMAP).
+Authentication is XOAUTH2 with a token obtained from the configured
+refresh token (imap.oauth in config.yaml), which needs the
+https://mail.google.com/ scope: Gmail has no narrower scope that allows
+IMAP.
 """
 
 import base64
 import imaplib
-import os
 import re
 import ssl
 from contextlib import contextmanager
+
+from app.config import ImapConfig, ImapOAuthConfig
 
 class ImapError(Exception):
     pass
@@ -104,16 +105,16 @@ def _parse_list(data) -> list[tuple[set[bytes], str]]:
         result.append((flags, decode_mailbox(name.decode("ascii"))))
     return result
 
-def _oauth_token() -> str:
+def _oauth_token(oauth: ImapOAuthConfig) -> str:
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
     creds = Credentials(
         token=None,
-        refresh_token=os.getenv("GMAIL_OAUTH_REFRESH_TOKEN"),
+        refresh_token=oauth.refresh_token,
         token_uri="https://oauth2.googleapis.com/token",
-        client_id=os.getenv("GMAIL_OAUTH_CLIENT_ID"),
-        client_secret=os.getenv("GMAIL_OAUTH_CLIENT_SECRET"),
+        client_id=oauth.client_id,
+        client_secret=oauth.client_secret,
         scopes=["https://mail.google.com/"],
     )
     creds.refresh(Request())
@@ -149,25 +150,17 @@ class Mailboxes:
             raise ImapError(f"RENAME {old!r} to {new!r} failed: {data!r}")
 
 @contextmanager
-def connect():
+def connect(cfg: ImapConfig):
     """Yields a logged-in Mailboxes. Raises ImapError on connection/login failure."""
-    host = os.getenv("IMAP_HOST", "imap.gmail.com")
-    port = int(os.getenv("IMAP_PORT", "993"))
-    user = os.getenv("IMAP_USER")
-    if not user:
-        raise ImapError("IMAP_USER is not set")
+    host, port, user = cfg.host, cfg.port, cfg.user
     try:
         conn = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=60)
     except (OSError, imaplib.IMAP4.error) as e:
         raise ImapError(f"connecting to {host}:{port} failed: {e}")
     try:
         try:
-            password = os.getenv("IMAP_PASSWORD")
-            if password:
-                conn.login(user, password)
-            else:
-                token = _oauth_token()
-                conn.authenticate("XOAUTH2", lambda _: f"user={user}\x01auth=Bearer {token}\x01\x01".encode())
+            token = _oauth_token(cfg.oauth)
+            conn.authenticate("XOAUTH2", lambda _: f"user={user}\x01auth=Bearer {token}\x01\x01".encode())
         except imaplib.IMAP4.error as e:
             raise ImapError(f"login as {user} failed: {e}")
         yield Mailboxes(conn)

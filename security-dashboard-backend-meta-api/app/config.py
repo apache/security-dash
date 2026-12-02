@@ -20,7 +20,25 @@ import pathlib
 import pydantic
 from typing import cast
 
+class ImapOAuthConfig(pydantic.BaseModel):
+    """Gmail OAuth client; the refresh token needs the
+    https://mail.google.com/ scope (Gmail has no narrower scope that
+    allows IMAP)."""
+
+    client_id: str
+    client_secret: str
+    refresh_token: str
+
+class ImapConfig(pydantic.BaseModel):
+    host: str = "imap.gmail.com"
+    port: int = 993
+    user: str
+    oauth: ImapOAuthConfig
+
 class AppConfig(pydantic.BaseModel):
+    imap: ImapConfig
+    """Mailbox access for renaming labels (see app/imap.py)"""
+
     data_dir: str
     """The target directory the watch-* jobs populate (email-classification)"""
 

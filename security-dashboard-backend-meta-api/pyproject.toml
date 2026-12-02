@@ -7,11 +7,10 @@ requires-python = ">= 3.12"
 
 dependencies = [
   "asfquart",
-  # only for XOAUTH2 to Gmail IMAP; not needed with IMAP_PASSWORD
+  # XOAUTH2 to Gmail IMAP
   "google-auth",
   "hypercorn",
   "pydantic~=2.11",
-  "python-dotenv",
   "pyyaml",
   "quart-schema[pydantic]~=0.21",
   "security-dashboard-common",

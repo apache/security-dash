@@ -39,6 +39,7 @@ from security_dashboard_common.label_names import CACHE_FILE_PREFIX, LEDGER_FILE
 from security_dashboard_common.target_lock import target_lock
 
 from app import imap
+from app.config import ImapConfig
 
 class RenameError(Exception):
     def __init__(self, status: int, message: str):
@@ -46,7 +47,7 @@ class RenameError(Exception):
         self.status = status
         self.message = message
 
-def rename_label(target_dir: str, old: str, new: str) -> None:
+def rename_label(target_dir: str, imap_cfg: ImapConfig, old: str, new: str) -> None:
     """Rename label `old` to `new`. Raises RenameError."""
     try:
         validate_label_name(old)
@@ -58,7 +59,7 @@ def rename_label(target_dir: str, old: str, new: str) -> None:
 
     with target_lock(target_dir, f"meta-api rename '{old}' to '{new}'"):
         try:
-            with imap.connect() as mailboxes:
+            with imap.connect(imap_cfg) as mailboxes:
                 _rename_locked(target_dir, mailboxes, old, new)
         except imap.ImapError as e:
             raise RenameError(502, f"IMAP: {e}")
