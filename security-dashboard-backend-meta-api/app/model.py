@@ -16,8 +16,33 @@
 # under the License.
 
 import dataclasses
+from typing import Annotated
 
-@dataclasses.dataclass
-class RenameLabel:
+import pydantic
+
+# Ends up in commit message trailers, so one non-empty line.
+_Line = Annotated[str, pydantic.StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\r\n]*$")]
+
+@dataclasses.dataclass(kw_only=True)
+class Change:
+    """Fields every call that changes data takes; recorded in the commit."""
+
+    user: _Line
+    """Who is making the change"""
+
+    tool: _Line
+    """Through which tool the change was made (e.g. the dashboard)"""
+
+    comment: str
+    """Why the change is made; may be empty"""
+
+    def commit_details(self) -> str:
+        """Commit message body; the tool is the target_lock holder."""
+        trailer = f"Requested-by: {self.user}"
+        comment = self.comment.strip()
+        return f"{comment}\n\n{trailer}" if comment else trailer
+
+@dataclasses.dataclass(kw_only=True)
+class RenameLabel(Change):
     old_name: str
     new_name: str

@@ -18,7 +18,7 @@ LOCK_FILENAME = ".security-dashboard-backend.lock"
 def _git(target_dir, *args):
     return subprocess.run(["git", *args], cwd=target_dir).returncode
 
-def _git_commit_all(target_dir, message):
+def _git_commit_all(target_dir, message, trailers=()):
     # Stages additions, modifications and deletions under target_dir and
     # commits them. The target repo's .gitignore must exclude the lockfile
     # and *.tmp (half-written files a holder that died mid-write may leave
@@ -38,13 +38,22 @@ def _git_commit_all(target_dir, message):
     if status != 1:
         print(f"git diff in {target_dir} failed (status code {status})")
         return
-    status = _git(target_dir, "commit", "--quiet", "-m", message, "--", ".")
+    # --trailer lets git merge them into a trailer block the message
+    # may already end with.
+    trailer_args = [arg for t in trailers for arg in ("--trailer", t)]
+    status = _git(target_dir, "commit", "--quiet", "-m", message, *trailer_args, "--", ".")
     if status != 0:
         print(f"git commit in {target_dir} failed (status code {status})")
 
 @contextmanager
-def target_lock(target_dir, holder):
-    # holder: who is taking the lock, used in commit messages.
+def target_lock(target_dir, holder, title=None, details=None):
+    # holder: the tool taking the lock, used in commit messages. Must be a
+    # single line.
+    # title: optional subject for the commit of this holder's changes,
+    # saying what changed; the holder is then recorded in a 'Via:'
+    # trailer. Without it, the subject is 'Changes by <holder>'.
+    # details: optional body for that commit (e.g. who requested the
+    # change and why).
     path = os.path.join(target_dir, LOCK_FILENAME)
     # Python opens fds non-inheritable, so git subprocesses started while
     # holding the lock don't keep it alive after we release it.
@@ -64,7 +73,11 @@ def target_lock(target_dir, holder):
         finally:
             # Also on an exception: every file is written atomically, so
             # the tree holds only complete files even after a partial batch.
-            _git_commit_all(target_dir, f"Changes by {holder}")
+            message = title or f"Changes by {holder}"
+            if details:
+                message += f"\n\n{details}"
+            trailers = [f"Via: {holder}"] if title else []
+            _git_commit_all(target_dir, message, trailers)
     finally:
         # Closing the fd releases the lock.
         os.close(fd)

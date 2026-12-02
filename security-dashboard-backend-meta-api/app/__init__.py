@@ -59,12 +59,12 @@ async def labels_rename(data: RenameLabel):
         # Blocking (the lock may be held for a while by a watch-* job, and
         # the Gmail and git calls are synchronous), so keep it off the
         # event loop.
-        await asyncio.to_thread(rename_label, target_dir, app_config.imap, data.old_name, data.new_name)
+        await asyncio.to_thread(rename_label, target_dir, app_config.imap, data, data.old_name, data.new_name)
     except RenameError as e:
-        print(f"rename '{data.old_name}' to '{data.new_name}' refused: {e.message}")
+        print(f"rename '{data.old_name}' to '{data.new_name}' by {data.user} via {data.tool} refused: {e.message}")
         quart.abort(e.status, e.message)
         return
-    print(f"renamed '{data.old_name}' to '{data.new_name}'")
+    print(f"renamed '{data.old_name}' to '{data.new_name}' by {data.user} via {data.tool}")
     return quart.jsonify({'success': True})
 
 def _register_routes(quart_app: asfquart.base.QuartApp) -> None:
