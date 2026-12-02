@@ -46,3 +46,6 @@ class Change:
 class RenameLabel(Change):
     old_name: str
     new_name: str
+
+    message_id: str
+    """Message-ID of a message in the thread to be renamed. Not used yet."""
