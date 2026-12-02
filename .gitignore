@@ -1,6 +1,6 @@
 /.claude
 /.env
-/__pycache__/
+__pycache__
 /*.nix
 /email-classification
 /.venv
