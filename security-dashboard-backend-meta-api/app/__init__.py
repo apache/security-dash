@@ -28,7 +28,8 @@ import quart_schema
 from app import config
 from app.config import AppConfig
 from app.merge import merge_reports
-from app.model import MergeReports, RenameLabel
+from app.model import MergeReports, RejectReport, RenameLabel
+from app.reject import reject_report
 from app.rename import rename_label
 from app.target import ChangeError
 
@@ -82,6 +83,21 @@ async def reports_merge(data: MergeReports):
         quart.abort(e.status, e.message)
         return
     print(f"merged report '{data.source}' into '{data.target}' by {data.user} via {data.tool}")
+    return quart.jsonify({'success': True})
+
+@API.route("/reports/reject", methods=["POST"])
+@quart_schema.validate_request(RejectReport)
+async def report_reject(data: RejectReport):
+    app_config = config.get()
+    target_dir = str(app_config.data_dir_path)
+    try:
+        # Blocking, like rename.
+        new_name = await asyncio.to_thread(reject_report, target_dir, app_config.imap, data, data.report)
+    except ChangeError as e:
+        print(f"reject report '{data.report}' by {data.user} via {data.tool} refused: {e.message}")
+        quart.abort(e.status, e.message)
+        return
+    print(f"rejected report '{data.report}' as '{new_name}' by {data.user} via {data.tool}")
     return quart.jsonify({'success': True})
 
 def _register_routes(quart_app: asfquart.base.QuartApp) -> None:

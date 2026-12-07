@@ -51,6 +51,14 @@ class RenameLabel(Change):
     """Message-ID of a message in the thread to be renamed. Not used yet."""
 
 @dataclasses.dataclass(kw_only=True)
+class RejectReport(Change):
+    report: str
+    """The report to file under 'zzz-non-issue/' (dropping its 'wf ...' postfix)"""
+
+    message_id: str | None = None
+    """Message-ID of a message in the report. Not used yet."""
+
+@dataclasses.dataclass(kw_only=True)
 class MergeReports(Change):
     # Reports are identified by name (the implementation keeps each one
     # as a Gmail label of that name).

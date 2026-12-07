@@ -46,8 +46,10 @@ from app.target import (ChangeError, cache_files, git_mv, has_local_children, la
                         local_label_names, locked_target, mailbox_session, mailbox_step, make_parents,
                         update_json)
 
-def rename_label(target_dir: str, imap_cfg: ImapConfig, change: Change, old: str, new: str) -> None:
-    """Rename label `old` to `new`. Raises ChangeError."""
+def rename_label(target_dir: str, imap_cfg: ImapConfig, change: Change, old: str, new: str,
+                 title: str | None = None) -> None:
+    """Rename label `old` to `new`, committed under `title` (default: says
+    it's a rename). Raises ChangeError."""
     try:
         validate_label_name(old)
         validate_label_name(new)
@@ -57,7 +59,7 @@ def rename_label(target_dir: str, imap_cfg: ImapConfig, change: Change, old: str
         raise ChangeError(400, "old and new label name are identical")
 
     with mailbox_session(imap_cfg) as mailboxes:
-        with locked_target(target_dir, change, f"Rename label '{old}' to '{new}'") as locked:
+        with locked_target(target_dir, change, title or f"Rename label '{old}' to '{new}'") as locked:
             _rename_locally(target_dir, mailboxes, old, new)
             commit = locked.commit()
         if mailboxes is not None:
