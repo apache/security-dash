@@ -24,9 +24,7 @@ rejected report has no workflow left. This is a rename of the report's
 label, see app/rename.py for how that plays with the watch-* jobs.
 """
 
-import re
-
-from security_dashboard_common.label_names import validate_label_name
+from security_dashboard_common.label_names import WF_POSTFIX, validate_label_name
 
 from app.config import ImapConfig
 from app.model import Change
@@ -34,9 +32,6 @@ from app.rename import rename_label
 from app.target import ChangeError
 
 REJECTED_PREFIX = "zzz-non-issue"
-
-# The last ' wf' in the final path component, and anything after it.
-_WF_POSTFIX = re.compile(r"^(.*) wf(?: [^/]*)?$")
 
 def rejected_name(report: str) -> str:
     """The name `report` gets when rejected. Raises ChangeError."""
@@ -46,7 +41,7 @@ def rejected_name(report: str) -> str:
         raise ChangeError(400, str(e).replace("label name", "report name"))
     if report == REJECTED_PREFIX or report.startswith(REJECTED_PREFIX + "/"):
         raise ChangeError(409, f"report {report!r} is already rejected")
-    match = _WF_POSTFIX.match(report)
+    match = WF_POSTFIX.match(report)
     base = match.group(1).rstrip() if match else report
     if not base or base.endswith("/"):
         raise ChangeError(400, f"report {report!r} has no name besides its 'wf' postfix")

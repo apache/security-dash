@@ -59,6 +59,18 @@ class RejectReport(Change):
     """Message-ID of a message in the report. Not used yet."""
 
 @dataclasses.dataclass(kw_only=True)
+class AcceptReport(Change):
+    report: str
+    """The report to accept"""
+
+    cve_id: str | None = None
+    """If set (e.g. 'CVE-2026-12345'), replaces the date in the report's
+    name; if not, its 'wf ...' postfix becomes 'wf cve-allocation'"""
+
+    message_id: str | None = None
+    """Message-ID of a message in the report. Not used yet."""
+
+@dataclasses.dataclass(kw_only=True)
 class MergeReports(Change):
     # Reports are identified by name (the implementation keeps each one
     # as a Gmail label of that name).
