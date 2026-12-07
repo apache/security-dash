@@ -9,7 +9,8 @@ Environment=HOME=/root
 Type=exec
 WorkingDirectory=/opt/dashboard-backend-meta-api
 PIDFile=/opt/dashboard-backend-meta-api/security-dashboard-backend-meta-api/state/dashboard-backend-meta-api.pid
-ExecStart=/usr/local/bin/uv run --frozen --directory security-dashboard-backend-meta-api hypercorn --access-logfile - server:application -b 127.0.0.1:5003
+ExecStartPre=/usr/local/bin/uv sync --frozen --all-packages --check
+ExecStart=/usr/local/bin/uv run --no-sync --directory security-dashboard-backend-meta-api hypercorn --access-logfile - server:application -b 127.0.0.1:5003
 ExecReload=/bin/kill -SIGINT $MAINPID
 Restart=always
 MountAPIVFS=yes
