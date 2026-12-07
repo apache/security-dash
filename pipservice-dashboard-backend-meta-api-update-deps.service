@@ -7,7 +7,7 @@ Environment=UV_PYTHON=/usr/bin/python3
 Type=simple
 Environment=HOME=/opt/dashboard-backend-meta-api
 WorkingDirectory=/opt/dashboard-backend-meta-api
-ExecStart=/usr/local/bin/uv sync --frozen
+ExecStart=/usr/local/bin/uv sync --frozen --all-packages
 Restart=no
 PrivateTmp=yes
 NoNewPrivileges=true
