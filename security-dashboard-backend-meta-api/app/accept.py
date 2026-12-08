@@ -60,18 +60,19 @@ def accepted_name(report: str, cve_id: str | None) -> str:
     if report == REJECTED_PREFIX or report.startswith(REJECTED_PREFIX + "/"):
         raise ChangeError(409, f"report {report!r} was rejected")
 
+    match = WF_POSTFIX.match(report)
+    base = match.group(1).rstrip() if match else report
+    if not base or base.endswith("/"):
+        raise ChangeError(400, f"report {report!r} has no name besides its 'wf' postfix")
+
     if cve_id:
         if not _CVE_ID.match(cve_id):
             raise ChangeError(400, f"CVE id {cve_id!r} must be 'CVE-' followed by digits and dashes")
-        match = _DATE.match(report)
+        match = _DATE.match(base)
         if not match:
             raise ChangeError(409, f"report {report!r} has no date to replace with a CVE id")
-        new = (match.group(1) or "") + cve_id + report[match.end():]
+        new = (match.group(1) or "") + cve_id + base[match.end():]
     else:
-        match = WF_POSTFIX.match(report)
-        base = match.group(1).rstrip() if match else report
-        if not base or base.endswith("/"):
-            raise ChangeError(400, f"report {report!r} has no name besides its 'wf' postfix")
         new = f"{base} wf {CVE_ALLOCATION_WF}"
 
     if new == report:
