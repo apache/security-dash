@@ -26,7 +26,7 @@ Every report gets the same form, whatever its state: a report tentatively marked
 as a non-issue may still turn out to be a vulnerability, and vice versa.
 """
 
-from app import config
+from app import config, severity as severity_store
 from app.reports import Report
 import aiohttp
 import asyncio
@@ -175,6 +175,8 @@ class TriageDecision:
     duplicate_of: str
     """CVE id or reference to the original report. Required when action is
     DUPLICATE, empty otherwise."""
+    severity: str | None
+    """Initial severity assessment, if the PMC recorded one."""
     uid: str
     """ASF id of the user who took the decision."""
     name: str
@@ -234,12 +236,18 @@ def parse_decision(
         if not duplicate_of:
             raise TriageError("'duplicate_of' is required when action is 'duplicate'")
 
+    try:
+        severity = severity_store.normalize(payload.get("severity"))
+    except severity_store.UnknownSeverity as e:
+        raise TriageError(str(e))
+
     return TriageDecision(
         project=project,
         report=report,
         action=action,
         feedback=feedback,
         duplicate_of=duplicate_of,
+        severity=severity,
         uid=uid,
         name=name,
         at=now or datetime.datetime.now(tz=datetime.timezone.utc),
@@ -289,6 +297,27 @@ _UNAVAILABLE = (
     "The decision could not be handed to the notification API, so the reporter "
     "was not notified. Please try again, or email security@apache.org."
 )
+
+def record_severity(decision: TriageDecision) -> None:
+    """Keep the assessment in the dashboard's own state.
+
+    The notification API has no severity field yet, so this is best effort:
+    a local write failure must not undo a decision that was already sent.
+    """
+    if decision.severity is None:
+        return
+    try:
+        severity_store.record(
+            decision.project,
+            decision.report.message_id,
+            decision.severity,
+            decision.uid,
+            decision.name,
+            decision.at,
+        )
+    except OSError as e:
+        print(f"Could not record severity for {decision.report.message_id!r}: {e!r}")
+
 
 async def submit(decision: TriageDecision) -> None:
     """Hand `decision` to the notification API.

@@ -17,6 +17,11 @@
       <tr>
         <!-- {{ report.security_team_name }} -->
         <td class="reports-date">{{ report.date.strftime('%Y-%m-%d') }}</td>
+        <td class="reports-severity">
+          {%- if report.severity -%}
+            <span class="severity severity-{{ report.severity }}">{{ report.severity|capitalize }}</span>
+          {%- endif -%}
+        </td>
         {% if show_subproject %}
         <td class="reports-subproject">{{ report.subproject or "" }}</td>
         {% endif %}

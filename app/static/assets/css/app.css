@@ -146,12 +146,51 @@ footer p {
 }
 
 .reports-date,
+.reports-severity,
 .reports-subproject,
 .reports-jira,
 .reports-cves,
 .reports-reporter {
   width: 1px;
   white-space: nowrap;
+}
+
+.reports-severity:empty {
+  padding: 0;
+  width: 0;
+}
+
+.severity {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.severity-low {
+  border-color: #1e7a3c;
+  background-color: #e8f5ec;
+  color: #1e7a3c;
+}
+
+.severity-medium {
+  border-color: #8a6d00;
+  background-color: #fff4cc;
+  color: #6b5500;
+}
+
+.severity-high {
+  border-color: #a15c00;
+  background-color: #ffe8cc;
+  color: #8a4f00;
+}
+
+.severity-critical {
+  border-color: #a12a2a;
+  background-color: #fbeaea;
+  color: #a12a2a;
 }
 
 .reports-jira,
@@ -274,6 +313,17 @@ footer p {
 /* Sits under the accept option, not between the two of them. */
 .triage-decision .triage-if-accept {
   margin: 0 0 0.4rem 1.1rem;
+}
+
+.triage-severity {
+  border: none;
+  margin-bottom: 0.75rem;
+}
+
+.triage-severity p {
+  margin: 0.25rem 0 0;
+  color: #555;
+  font-size: 0.85rem;
 }
 
 .triage-preview {

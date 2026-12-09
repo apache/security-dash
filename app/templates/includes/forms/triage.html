@@ -40,6 +40,20 @@
       </label>
     </fieldset>
 
+    <fieldset class="triage-severity">
+      <legend>Initial severity assessment</legend>
+      <label>
+        <select name="severity" aria-label="Initial severity assessment">
+          <option value="">Not assessed</option>
+          <option value="low" {% if report.severity == 'low' %}selected{% endif %}>Low</option>
+          <option value="medium" {% if report.severity == 'medium' %}selected{% endif %}>Medium</option>
+          <option value="high" {% if report.severity == 'high' %}selected{% endif %}>High</option>
+          <option value="critical" {% if report.severity == 'critical' %}selected{% endif %}>Critical</option>
+        </select>
+      </label>
+      <p>Recorded in this dashboard; it is not included in the email to the reporter.</p>
+    </fieldset>
+
     <div class="triage-preview">
       <dl class="triage-headers">
         <dt>To</dt><dd>{{ preview.to }}</dd>
