@@ -534,3 +534,36 @@ async def test_dev_committees_are_ignored_without_dev_mode(tmp_path, monkeypatch
 def test_dev_mode_defaults_to_off(tmp_path, monkeypatch):
     quart_app = _build_app(tmp_path, monkeypatch)
     assert quart_app.extensions["app_config"].dev_mode is False
+
+
+@sync
+async def test_triage_records_and_shows_a_severity(quart_app, monkeypatch):
+    _login(monkeypatch)
+    client = quart_app.test_client()
+    response = await _triage(
+        client,
+        {"message_id": MESSAGE_ID, "action": "accept", "tag": "2024-03-01 a flaw", "severity": "high"},
+    )
+
+    assert response.status_code == 303
+    body = await (await client.get("/project/cassandra")).get_data(as_text=True)
+    assert 'class="severity severity-high"' in body
+    assert ">High</span>" in body
+
+    api = await (await client.get("/api/project/cassandra/reports")).get_json()
+    assert api[0]["severity"] == "high"
+
+
+@sync
+async def test_triage_without_a_severity_leaves_it_unset(quart_app, monkeypatch):
+    _login(monkeypatch)
+    client = quart_app.test_client()
+    await _triage(
+        client,
+        {"message_id": MESSAGE_ID, "action": "accept", "tag": "2024-03-01 a flaw"},
+    )
+
+    body = await (await client.get("/project/cassandra")).get_data(as_text=True)
+    assert "severity-" not in body
+    api = await (await client.get("/api/project/cassandra/reports")).get_json()
+    assert api[0]["severity"] is None
