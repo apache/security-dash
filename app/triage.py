@@ -26,7 +26,7 @@ Every report gets the same form, whatever its state: a report tentatively marked
 as a non-issue may still turn out to be a vulnerability, and vice versa.
 """
 
-from app import config
+from app import config, project_names
 from app.reports import Report
 import aiohttp
 import asyncio
@@ -105,9 +105,9 @@ def _closing(project: str, signatory: str) -> str:
     return "\n".join(lines)
 
 def _display_project(project: str) -> str:
-    """Project ids are lowercase; the API's own template is what finally decides
-    how the project is named in the email."""
-    return project.capitalize()
+    """The API's own template is what finally decides how the project is named
+    in the email; this uses the same name to keep the preview honest."""
+    return project_names.display_name(project)
 
 def message_preview(
     project: str,
