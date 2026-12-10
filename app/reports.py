@@ -78,6 +78,22 @@ class ThreadLink:
     title: str
     link: str
 
+def normalized_message_id(message_id: str) -> str:
+    """Canonical form of a message id, used to derive the report anchor.
+
+    Message ids are written as ``<id-left@id-right>``. The angle brackets are
+    delimiters, not part of the id, and folding whitespace can appear around
+    them. The domain matches case-insensitively, while the local part is
+    case-sensitive (RFC 5322, section 3.6.4), so only the domain is lowercased.
+    """
+    match = re.search(r"<([^<>]*)>", message_id)
+    value = match.group(1) if match else message_id
+    value = re.sub(r"\s+", "", value)
+    local, at, domain = value.rpartition("@")
+    if not at:
+        return value.lower()
+    return f"{local}@{domain.lower()}"
+
 @dataclasses.dataclass(frozen=True)
 class Report:
     security_team_name: str
@@ -119,7 +135,8 @@ class Report:
 
         Derived from the message id of the thread, so it stays the same across
         reloads and changes of title, state or date."""
-        digest = base64.b32encode(hashlib.sha256(self.message_id.encode()).digest()).decode()
+        canonical = normalized_message_id(self.message_id)
+        digest = base64.b32encode(hashlib.sha256(canonical.encode()).digest()).decode()
         code = digest.rstrip("=")[:12]
         return "AS-" + "-".join(code[i:i + 4] for i in range(0, 12, 4))
 

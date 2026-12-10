@@ -30,6 +30,7 @@ import types
 import urllib.parse
 
 import app as app_module
+from app.reports import normalized_message_id
 
 MESSAGE_ID = "<abc@cassandra.apache.org>"
 REPORTER = "Jane Reporter <jane@aisle.com>"
@@ -182,9 +183,26 @@ async def test_report_anchor_is_derived_from_the_message_id(tmp_path, monkeypatc
 
     anchor = re.search(r'<tr id="(AS-[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4})">', body)
     assert anchor
-    expected = base64.b32encode(hashlib.sha256(MESSAGE_ID.encode()).digest()).decode()
+    expected = base64.b32encode(
+        hashlib.sha256(b"abc@cassandra.apache.org").digest()
+    ).decode()
     expected = "-".join(expected.rstrip("=")[:12][i:i + 4] for i in range(0, 12, 4))
     assert anchor.group(1) == f"AS-{expected}"
+
+
+def test_message_id_normalization_keeps_the_anchor_stable():
+    """Delimiters, folding whitespace and domain case do not change the anchor."""
+    variants = [
+        "<abc@cassandra.apache.org>",
+        " abc@CASSANDRA.apache.org ",
+        "<abc@cassandra.apache.org> (comment)",
+        "abc@cassandra.apache.org",
+    ]
+    assert {normalized_message_id(v) for v in variants} == {
+        "abc@cassandra.apache.org"
+    }
+    # The local part is case-sensitive (RFC 5322, 3.6.4), so it is preserved.
+    assert normalized_message_id("<ABC@cassandra.apache.org>") == "ABC@cassandra.apache.org"
 
 
 @sync
