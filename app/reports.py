@@ -16,6 +16,7 @@
 # under the License.
 
 from app import config
+import base64
 import dataclasses
 import datetime
 from email.header import decode_header
@@ -77,6 +78,22 @@ class ThreadLink:
     title: str
     link: str
 
+def normalized_message_id(message_id: str) -> str:
+    """Canonical form of a message id, used to derive the report anchor.
+
+    Message ids are written as ``<id-left@id-right>``. The angle brackets are
+    delimiters, not part of the id, and folding whitespace can appear around
+    them. The domain matches case-insensitively, while the local part is
+    case-sensitive (RFC 5322, section 3.6.4), so only the domain is lowercased.
+    """
+    match = re.search(r"<([^<>]*)>", message_id)
+    value = match.group(1) if match else message_id
+    value = re.sub(r"\s+", "", value)
+    local, at, domain = value.rpartition("@")
+    if not at:
+        return value.lower()
+    return f"{local}@{domain.lower()}"
+
 @dataclasses.dataclass(frozen=True)
 class Report:
     security_team_name: str
@@ -111,6 +128,17 @@ class Report:
     @property
     def date(self) -> datetime.date:
         return self.timestamp.date()
+
+    @property
+    def anchor(self) -> str:
+        """Stable, URL-safe id this report can be linked to.
+
+        Derived from the message id of the thread, so it stays the same across
+        reloads and changes of title, state or date."""
+        canonical = normalized_message_id(self.message_id)
+        digest = base64.b32encode(hashlib.sha256(canonical.encode()).digest()).decode()
+        code = digest.rstrip("=")[:12]
+        return "AS-" + "-".join(code[i:i + 4] for i in range(0, 12, 4))
 
     @property
     def sanitized_title(self) -> str:
