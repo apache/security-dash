@@ -170,6 +170,21 @@ def test_duplicate_of_is_optional_for_accept():
     assert _decide({"message_id": "<abc@cassandra.apache.org>", "action": "accept", "tag": "2024-03-01 a flaw"}).duplicate_of == None
 
 
+def test_close_inactive_carries_feedback():
+    decision = _decide({
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "close-inactive",
+        "tag": "2024-03-01 a flaw",
+        "feedback": "  Closing this report.  ",
+    })
+    assert decision.action is TriageAction.CLOSE_INACTIVE
+    assert decision.feedback == "Closing this report."
+
+
+def test_close_inactive_does_not_need_a_duplicate_of():
+    assert _decide({"message_id": "<abc@cassandra.apache.org>", "action": "close-inactive", "tag": "2024-03-01 a flaw"}).duplicate_of == None
+
+
 def test_overlong_duplicate_of_is_rejected():
     with pytest.raises(TriageError) as e:
         _decide({
@@ -317,6 +332,20 @@ def test_submit_a_duplicate_keeps_the_pmcs_own_feedback(monkeypatch):
     assert body["duplicate_of"] == "CVE-2024-12345"
     assert body["response"] == "Thanks for the report!"
 
+
+def test_submit_posts_a_close_inactive_report_to_the_close_inactive_endpoint(monkeypatch):
+    posts = _submit(monkeypatch, {
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "close-inactive",
+        "tag": "2024-03-01 a flaw",
+        "feedback": "Closing this report.",
+    })
+
+    url, body = posts[0]
+    assert url == "http://backend:5002/triage/close-inactive"
+    assert body["response"] == "Closing this report."
+    assert body["duplicate_of"] is None
+
 def test_submit_does_not_double_the_slash_of_a_backend_url(monkeypatch):
     posts = _submit(
         monkeypatch,
@@ -387,8 +416,9 @@ def test_preview_replies_to_the_report_subject():
 
 def test_preview_has_a_paragraph_for_each_action():
     decisions = _preview().decisions
-    assert set(decisions) == {"accept", "reject", "duplicate"}
+    assert set(decisions) == {"accept", "reject", "duplicate", "close-inactive"}
     assert "Cassandra" in decisions["reject"]
+    assert "not actionable" in decisions["close-inactive"]
     assert all(text for text in decisions.values())
 
 def test_preview_duplicate_paragraph_names_the_reference():

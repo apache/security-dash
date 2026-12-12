@@ -38,6 +38,12 @@
         <input type="radio" name="action" value="reject" />
         No, this is not a vulnerability
       </label>
+      {% if report.state == 'reporter' %}
+      <label>
+        <input type="radio" name="action" value="close-inactive" />
+        No response from the reporter, close this report as inactive
+      </label>
+      {% endif %}
     </fieldset>
 
     <div class="triage-preview">
@@ -53,6 +59,7 @@
 	  <span class="triage-if-accept">{{ preview.decisions['accept'] }}</span>
 	  <span class="triage-if-duplicate">{{ preview.duplicate_prefix }}<input type="text" name="duplicate_of" placeholder="e.g. CVE-2024-12345" size="20" />{{ preview.duplicate_suffix }}</span>
           <span class="triage-if-reject">{{ preview.decisions['reject'] }}</span>
+          <span class="triage-if-close-inactive">{{ preview.decisions['close-inactive'] }}</span>
 	</p>
         <label class="triage-feedback">
           <textarea name="feedback"
