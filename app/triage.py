@@ -40,6 +40,7 @@ class TriageAction(enum.StrEnum):
     ACCEPT = "accept"
     REJECT = "reject"
     DUPLICATE = "duplicate"
+    ACKNOWLEDGE = "acknowledge"
 
 MAX_FEEDBACK_LENGTH = 10_000
 _DUPLICATE_SENTINEL = "\x00"
@@ -67,6 +68,10 @@ _DECISION_PARAGRAPHS: dict[TriageAction, str] = {
         "of an already-tracked report ({duplicate_of}), and is working on a fix. "
         "You will be notified once a release containing the fix is available, "
         "and are asked to keep the report confidential until then."
+    ),
+    TriageAction.ACKNOWLEDGE: (
+        "The PMC is acknowledging the receipt of your report. We are looking into "
+        "the issue and will report back with our findings."
     ),
 }
 _CLOSING_GREETING = "Kind regards,"
@@ -152,6 +157,7 @@ CONFIRMATION_MESSAGES: dict[TriageAction, str] = {
     TriageAction.ACCEPT: "Thanks for triaging and accepting this report! Notification emails have been sent, please allowfor a day or so before this acceptance is reflected in this dashboard.",
     TriageAction.REJECT: "Thanks for triaging and rejecting this report! Notification emails have been sent, please allow for a day or so before this acceptance is reflected in this dashboard.",
     TriageAction.DUPLICATE: "Thanks for triaging and accepting this report as a duplicate! Notification emails have been sent, please allow for a day or so before this acceptance is reflected in this dashboard.",
+    TriageAction.ACKNOWLEDGE: "Thanks for acknowledging this report! The reporter has been notified.",
 }
 
 class TriageError(Exception):
@@ -277,10 +283,27 @@ class RejectReport:
     """Feedback for the reporter; may be empty."""
     duplicate_of: str
 
+@dataclasses.dataclass(frozen=True)
+class AcknowledgeReport:
+    """Body of a POST to the notification API's acknowledge endpoint."""
+    sender: str
+    """ASF id of the PMC member who took the decision."""
+    sender_name: str
+    """Full name of the PMC member who took the decision."""
+    pmc: str
+    """The PMC for this report"""
+    tag: str
+    """The label the security team gave the thread."""
+    message_id: str
+    response: str
+    """Feedback for the reporter; may be empty."""
+    duplicate_of: str
+
 _ENDPOINTS: dict[TriageAction, tuple[str, type]] = {
     TriageAction.ACCEPT: ("/triage/accept", AcceptReport),
     TriageAction.REJECT: ("/triage/reject", RejectReport),
     TriageAction.DUPLICATE: ("/triage/accept", AcceptReport),
+    TriageAction.ACKNOWLEDGE: ("/triage/acknowledge", AcknowledgeReport),
 }
 
 SUBMIT_TIMEOUT_SECONDS = 30
