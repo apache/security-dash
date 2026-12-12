@@ -1,22 +1,22 @@
 {% extends "layouts/base.html" %}
 
 {% block title %}
-Currently open security reports for {{ project_display_name }}
+Currently open security reports for {{ project_name }}
 {% endblock title %}
 {% block page_title %}
-Currently open security reports for {{ project_display_name }}
+Currently open security reports for {{ project_name }}
 {% endblock page_title %}
 
 {% block content %}
 <p>
 This dashboard gives an overview of the security reports
-currently tracked by the Apache Security Team for <b>{{ project_display_name }}</b>.
+currently tracked by the Apache Security Team for <b>{{ project_name }}</b>.
 </p>
 
 <p>
 This page is very rudimentary and there will be bugs.
 We do plan to add features, but for projects that deal with many reports,
-we highly encourage you to use <a href="/api/project/{{ project_name }}/reports">the API</a> to integrate any project-specific tooling.
+we highly encourage you to use <a href="/api/project/{{ project }}/reports">the API</a> to integrate any project-specific tooling.
 </p>
 
 <p>

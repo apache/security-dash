@@ -217,8 +217,8 @@ async def project(project: str):
         return await _incubator(config.get().pmcs_in_incubator)
     r = await reports.load_pmc_reports(project)
     return await quart.render_template("project.html",
-        project_name=project,
-        project_display_name=project_names.display_name(project),
+        project=project,
+        project_name=project_names.display_name(project),
         debt_constant=statistics.DEBT_CONSTANT,
         sections=_sections(r),
         max_feedback_length=triage.MAX_FEEDBACK_LENGTH,
