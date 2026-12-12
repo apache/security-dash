@@ -17,10 +17,11 @@
 
 """Security issue dashboard for the Apache Software Foundation"""
 
-from app import reports, statistics, triage, utils
+from app import project_names, reports, statistics, triage, utils
 from app.config import AppConfig
 import asfquart
 import asfquart.auth
+import asyncio
 import datetime
 import os
 import pathlib
@@ -216,7 +217,8 @@ async def project(project: str):
         return await _incubator(config.get().pmcs_in_incubator)
     r = await reports.load_pmc_reports(project)
     return await quart.render_template("project.html",
-        project_name=project,
+        project=project,
+        project_name=project_names.display_name(project),
         debt_constant=statistics.DEBT_CONSTANT,
         sections=_sections(r),
         max_feedback_length=triage.MAX_FEEDBACK_LENGTH,
@@ -379,7 +381,26 @@ def create_app(test_environment: bool = False) -> asfquart.base.QuartApp:
         # no secret in unit tests
         token_file = None
 
+    project_names.load_cached(app_config.state_dir_path)
+
     quart_app = asfquart.construct("security-dashboard", app_dir, cfg_file, token_file)
+
+    if not test_environment:
+        @quart_app.before_serving
+        async def refresh_project_names() -> None:
+            quart_app.extensions["project-names-task"] = asyncio.create_task(
+                project_names.refresh_periodically(app_config.state_dir_path)
+            )
+
+        @quart_app.after_serving
+        async def stop_refreshing_project_names() -> None:
+            task = quart_app.extensions.pop("project-names-task", None)
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
     _configure_oauth_server(app_config)
 

@@ -1,11 +1,11 @@
 {# Triage form for a report, whatever its state.
    The PMC picks a decision and writes the feedback; both are handed to the notification API, which sends the email
    previewed here. The static parts come from triage.message_preview(). #}
-{% set preview = message_preview(project_name, report, current_user.fullname or current_user.uid) %}
+{% set preview = message_preview(project, report, current_user.fullname or current_user.uid) %}
 <details class="triage">
   <summary>Triage</summary>
   <form method="post"
-        action="{{ url_for('client.project_triage_api', project=project_name, view=triage_view|default(none)) }}">
+        action="{{ url_for('client.project_triage_api', project=project, view=triage_view|default(none)) }}">
     <input type="hidden" name="tag" value="{{ report.security_team_name }}" />
     <input type="hidden" name="message_id" value="{{ report.message_id }}" />
 
@@ -27,7 +27,7 @@
         Yes, this is a vulnerability
       </label>
       <a class="triage-if-accept"
-         href="https://cveprocess.apache.org/allocatecve?pmc={{ project_name|urlencode }}&amp;title={{ report.sanitized_title|urlencode }}&amp;messageid={{ report.message_id|urlencode }}&amp;listid={{ report.listid|urlencode }}{% if report.reporter %}&amp;reportername={{ report.reporter.name|urlencode }}&amp;reporteremail={{ report.reporter.email|urlencode }}{% endif %}"
+         href="https://cveprocess.apache.org/allocatecve?pmc={{ project|urlencode }}&amp;title={{ report.sanitized_title|urlencode }}&amp;messageid={{ report.message_id|urlencode }}&amp;listid={{ report.listid|urlencode }}{% if report.reporter %}&amp;reportername={{ report.reporter.name|urlencode }}&amp;reporteremail={{ report.reporter.email|urlencode }}{% endif %}"
          target="_blank"
          rel="noopener">Allocate a CVE</a>
       <label>

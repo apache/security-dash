@@ -1,5 +1,5 @@
 {#- Sections of reports grouped by state.
-    Expects: sections, project_name, show_subproject, and optionally anchor_prefix;
+    Expects: sections, project, show_subproject, and optionally anchor_prefix;
     the triage forms also need max_feedback_length, message_preview
     and optionally triage_view, the page they return to. -#}
 {% for state, title, description, reports in sections %}
@@ -36,7 +36,7 @@
             <div><a href="https://cveprocess.apache.org/cve5/{{cve}}">{{ cve }}</a></div>
           {%- endfor -%}
           {%- if report.state == 'confirmed' and not report.cves -%}
-            <div><a href="https://cveprocess.apache.org/allocatecve?pmc={{ project_name|urlencode }}&amp;title={{ report.sanitized_title|urlencode }}&amp;messageid={{ report.message_id|urlencode }}&amp;listid={{ report.listid|urlencode }}{% if report.reporter %}&amp;reportername={{ report.reporter.name|urlencode }}&amp;reporteremail={{ report.reporter.email|urlencode }}{% endif %}">allocate CVE</a></div>
+            <div><a href="https://cveprocess.apache.org/allocatecve?pmc={{ project|urlencode }}&amp;title={{ report.sanitized_title|urlencode }}&amp;messageid={{ report.message_id|urlencode }}&amp;listid={{ report.listid|urlencode }}{% if report.reporter %}&amp;reportername={{ report.reporter.name|urlencode }}&amp;reporteremail={{ report.reporter.email|urlencode }}{% endif %}">allocate CVE</a></div>
           {%- endif -%}
         </td>
         <td class="reports-reporter">

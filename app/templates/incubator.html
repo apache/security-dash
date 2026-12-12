@@ -55,7 +55,8 @@ If you see anything that seems incorrect, email
 {% for podling, sections in podling_sections|dictsort %}
   <h2 id="{{ podling }}">{{ podling }}</h2>
   {% if sections %}
-    {% with project_name=podling,
+    {% with project=podling,
+             project_name=podling,
              show_subproject=podling in pmcs_with_subprojects,
              anchor_prefix=podling ~ "-",
              triage_view="incubator" %}
