@@ -170,6 +170,52 @@ def test_duplicate_of_is_optional_for_accept():
     assert _decide({"message_id": "<abc@cassandra.apache.org>", "action": "accept", "tag": "2024-03-01 a flaw"}).duplicate_of == None
 
 
+def test_body_defaults_to_empty():
+    assert _decide({"message_id": "<abc@cassandra.apache.org>", "action": "accept", "tag": "2024-03-01 a flaw"}).body == ""
+
+
+def test_body_is_carried_and_stripped():
+    decision = _decide({
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "accept",
+        "tag": "2024-03-01 a flaw",
+        "body": "  Dear reporter,\n\nwe are on it.\n\nKind regards,\nJ. Doe  ",
+    })
+    assert decision.body == "Dear reporter,\n\nwe are on it.\n\nKind regards,\nJ. Doe"
+
+
+def test_overlong_body_is_rejected():
+    with pytest.raises(TriageError) as e:
+        _decide({
+            "message_id": "<abc@cassandra.apache.org>",
+            "tag": "2024-03-01 a flaw",
+            "action": "accept",
+            "body": "x" * (triage.MAX_BODY_LENGTH + 1),
+        })
+    assert e.value.status == 413
+
+
+def test_non_text_body_is_rejected():
+    with pytest.raises(TriageError):
+        _decide({
+            "message_id": "<abc@cassandra.apache.org>",
+            "action": "accept",
+            "tag": "2024-03-01 a flaw",
+            "body": {"a": 1},
+        })
+
+
+def test_duplicate_of_is_optional_when_a_body_is_given():
+    decision = _decide({
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "duplicate",
+        "tag": "2024-03-01 a flaw",
+        "body": "Dear reporter,\n\nthis is a duplicate of CVE-2024-12345.",
+    })
+    assert decision.duplicate_of == ""
+    assert "CVE-2024-12345" in decision.body
+
+
 def test_overlong_duplicate_of_is_rejected():
     with pytest.raises(TriageError) as e:
         _decide({
@@ -257,6 +303,7 @@ def test_submit_posts_an_accept_report_to_the_notification_api(monkeypatch):
             "message_id": "<abc@cassandra.apache.org>",
             "response": "Thanks, we agree this is a vulnerability.",
             "duplicate_of": None,
+            "body": "",
         },
     )]
 
@@ -280,6 +327,7 @@ def test_submit_posts_an_accept_report_without_duplicate(monkeypatch):
             "message_id": "<abc@cassandra.apache.org>",
             "response": "Thanks, we agree this is a vulnerability.",
             "duplicate_of": None,
+            "body": "",
         },
     )]
 
@@ -316,6 +364,20 @@ def test_submit_a_duplicate_keeps_the_pmcs_own_feedback(monkeypatch):
     url, body = posts[0]
     assert body["duplicate_of"] == "CVE-2024-12345"
     assert body["response"] == "Thanks for the report!"
+
+
+def test_submit_posts_the_edited_body(monkeypatch):
+    posts = _submit(monkeypatch, {
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "reject",
+        "tag": "2024-03-01 a flaw",
+        "body": "Dear reporter,\n\nthis is not a vulnerability.",
+    })
+
+    url, body = posts[0]
+    assert url == "http://backend:5002/triage/reject"
+    assert body["body"] == "Dear reporter,\n\nthis is not a vulnerability."
+    assert body["response"] == ""
 
 def test_submit_does_not_double_the_slash_of_a_backend_url(monkeypatch):
     posts = _submit(
