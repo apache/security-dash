@@ -415,3 +415,31 @@ def test_preview_duplicate_prefix_and_suffix_do_not_contain_each_other():
     preview = triage.message_preview("cassandra", _report(), "J. Doe")
     assert "duplicate_of" not in preview.duplicate_prefix
     assert "duplicate_of" not in preview.duplicate_suffix
+
+
+def test_severity_is_optional():
+    assert _decide({
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "accept",
+        "tag": "2024-03-01 a flaw",
+    }).severity is None
+
+
+def test_severity_is_carried_on_the_decision():
+    assert _decide({
+        "message_id": "<abc@cassandra.apache.org>",
+        "action": "accept",
+        "tag": "2024-03-01 a flaw",
+        "severity": "high",
+    }).severity == "high"
+
+
+def test_unknown_severity_is_rejected():
+    with pytest.raises(TriageError) as e:
+        _decide({
+            "message_id": "<abc@cassandra.apache.org>",
+            "action": "accept",
+            "tag": "2024-03-01 a flaw",
+            "severity": "severe",
+        })
+    assert e.value.status == 400

@@ -15,7 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from app import config
+from app import config, severity
 import base64
 import dataclasses
 import datetime
@@ -124,6 +124,9 @@ class Report:
     timestamp: datetime.datetime
     duplicates: tuple[ThreadLink, ...] = ()
     """Other threads collapsed into this report, earliest first."""
+
+    severity: str | None = None
+    """Initial severity recorded by the PMC during triage, if any."""
 
     @property
     def date(self) -> datetime.date:
@@ -442,14 +445,19 @@ async def load_pmc_reports(pmc: str) -> list[Report]:
         raise ValueError(f"invalid PMC name: {pmc!r}")
 
     result = _load_reports_dir(pmc)
+    assessments = severity.load(pmc)
     # attic projects no longer have a PMC, so the security team
     # handles their reports directly
     if pmc == "security":
         for attic_pmc in config.get().pmcs_in_attic:
             if not re.fullmatch(r"[a-z0-9]+", attic_pmc):
                 continue
+            assessments.update(severity.load(attic_pmc))
             result.extend(
                 dataclasses.replace(r, subproject=attic_pmc)
                 for r in _load_reports_dir(attic_pmc)
             )
-    return result
+    return [
+        dataclasses.replace(r, severity=assessments.get(r.message_id))
+        for r in result
+    ]

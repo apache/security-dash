@@ -235,6 +235,7 @@ async def project_reports_api(project: str):
             "message_id": report.message_id,
             "asf_member_link": report.asf_member_link,
             "state": report.state,
+            "severity": report.severity,
             "date": report.date.isoformat(),
         }
         for report in r
@@ -287,6 +288,7 @@ async def project_triage_api(project: str):
         print(f"User {user.uid} triaged {project} report "
               f"{decision.report.security_team_name!r} as {decision.action}")
         await triage.submit(decision)
+        triage.record_severity(decision)
     except triage.TriageError as e:
         return await _triage_response(project, e.message, "error", e.status)
     except triage.TriageUnavailable as e:
