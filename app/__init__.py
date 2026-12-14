@@ -77,7 +77,7 @@ _STATE_TITLES: dict[str, str] = {
     "non-issue-upstream": "Non-issue: pending upstream",
 }
 _STATE_DESCRIPTIONS: dict[str, str] = {
-    "untriaged": "Triage of incoming security reports should happen fairly quickly, because it's the phase in which the PMC decides whether this is an urgent issue. Triage is complete when the PMC decides whether issue is a vulnerability and provides that feedback to the reporter.",
+    "untriaged": "Triage of incoming security reports should happen fairly quickly, because it's the phase in which the PMC decides whether this is an urgent issue. Triage is complete when the PMC decides whether issue is a vulnerability and provides that feedback to the reporter. You can use the 'Triage' feature below or use regular email with Cc to the relevant security list.",
     "reporter": "The PMC or Security Team has requested further information from the reporter. If these details do not appear, you can provide feedback to the reporter that since we haven't received the information the report is not actionable for us, and we have to close it, but we would be happy to reopen when they do provide the requested information",
     "non-issue-feedback": "The PMC has tentatively decided the report doesn't describe a vulnerability, but hasn't made that decision final yet by responding to the reporter (with Cc to the security list)",
     "confirmed": "The PMC has accepted and is working on these issues. For those that don't have CVEs allocated yet, this can be done now. Issues will leave this state after the CVE notifications have been published, for example by using the 'Send these Emails' button on the 'OSS/ASF Emails' tab of the cveprocess tool",
