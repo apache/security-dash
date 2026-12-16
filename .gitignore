@@ -7,3 +7,4 @@ __pycache__
 # JetBrainz IDEs
 /.idea/
 *.iml
+/.apache-magpie-local/
