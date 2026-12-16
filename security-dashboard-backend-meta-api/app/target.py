@@ -42,7 +42,7 @@ import subprocess
 from contextlib import contextmanager
 from typing import Callable, Iterator
 
-from security_dashboard_common.label_names import CACHE_FILE_PREFIX, LEDGER_FILENAME
+from security_dashboard_common.label_names import CACHE_FILE_PREFIX, LEDGER_FILENAME, validate_label_name
 from security_dashboard_common.target_lock import GitError, LockedTarget, target_lock
 
 from app import imap
@@ -98,6 +98,16 @@ def mailbox_step(commit: str | None) -> Iterator[None]:
         raise ChangeError(502, f"IMAP: {e} ({done}; the mailbox change may not have been made)")
 
 def label_path(target_dir: str, name: str) -> str:
+    """The path of label `name`'s file in `target_dir`.
+
+    Raises ChangeError 400 if `name` is not a valid label name, which
+    rules out absolute paths and '.'/'..' components, so (as the target
+    directory has no symlinks) the path is inside `target_dir`.
+    """
+    try:
+        validate_label_name(name)
+    except ValueError as e:
+        raise ChangeError(400, str(e))
     return os.path.join(target_dir, f"{name}.json")
 
 def has_local_children(target_dir: str, names: set[str], name: str) -> bool:
