@@ -28,8 +28,9 @@ import quart_schema
 from app import config
 from app.config import AppConfig
 from app.accept import accept_report
+from app.add_message import add_message
 from app.merge import merge_reports
-from app.model import AcceptReport, MergeReports, RejectReport, RenameLabel
+from app.model import AcceptReport, AddMessageToReport, MergeReports, RejectReport, RenameLabel
 from app.reject import reject_report
 from app.rename import rename_label
 from app.target import ChangeError
@@ -114,6 +115,21 @@ async def report_accept(data: AcceptReport):
         quart.abort(e.status, e.message)
         return
     print(f"accepted report '{data.report}' as '{new_name}' by {data.user} via {data.tool}")
+    return quart.jsonify({'success': True})
+
+@API.route("/reports/add-message", methods=["POST"])
+@quart_schema.validate_request(AddMessageToReport)
+async def report_add_message(data: AddMessageToReport):
+    app_config = config.get()
+    target_dir = str(app_config.data_dir_path)
+    try:
+        # Blocking, like rename.
+        await asyncio.to_thread(add_message, target_dir, app_config.imap, data, data.report, data.email)
+    except ChangeError as e:
+        print(f"add email {data.email.message_id} to report '{data.report}' by {data.user} via {data.tool} refused: {e.message}")
+        quart.abort(e.status, e.message)
+        return
+    print(f"added email {data.email.message_id} to report '{data.report}' by {data.user} via {data.tool}")
     return quart.jsonify({'success': True})
 
 def _register_routes(quart_app: asfquart.base.QuartApp) -> None:

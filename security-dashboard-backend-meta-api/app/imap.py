@@ -105,6 +105,37 @@ def _parse_list(data) -> list[tuple[set[bytes], str]]:
         result.append((flags, decode_mailbox(name.decode("ascii"))))
     return result
 
+_UID_RE = re.compile(rb"\bUID (\d+)")
+
+def _parse_fetch(data) -> list[tuple[str, bytes]]:
+    """Parse imaplib UID FETCH data for (UID BODY[...]) into (uid, body)
+    tuples."""
+    # Each message is a (text before the literal, literal) tuple followed
+    # by the rest of the response (b')', which may hold items too).
+    result = []
+    current = None
+    for item in data:
+        if isinstance(item, tuple):
+            if current:
+                result.append(current)
+            current = [item[0], item[1]]
+        elif item is not None and current is not None:
+            current[0] += b" " + item
+    if current:
+        result.append(current)
+    parsed = []
+    for text, body in result:
+        uid = _UID_RE.search(text)
+        if not uid:
+            raise ImapError(f"no UID in FETCH response {text!r}")
+        parsed.append((uid.group(1).decode("ascii"), body))
+    return parsed
+
+def _header_message_id(headers: bytes) -> str | None:
+    import email.parser
+    value = email.parser.BytesHeaderParser().parsebytes(headers).get("Message-ID")
+    return str(value).strip() if value is not None else None
+
 def _oauth_token(oauth: ImapOAuthConfig) -> str:
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
@@ -163,6 +194,52 @@ class Mailboxes:
                 typ, data = self._conn.uid("COPY", "1:*", _quote(encode_mailbox(target)))
                 if typ != "OK":
                     raise ImapError(f"COPY from {source!r} to {target!r} failed: {data!r}")
+        finally:
+            self._conn.close()
+
+    def all_mail(self) -> str:
+        """The name of the mailbox holding every message (Gmail's 'All
+        Mail', whose name depends on the account's language)."""
+        for flags, name in self._list("*"):
+            if b"\\all" in flags:
+                return name
+        raise ImapError("no \\All mailbox found")
+
+    def find_messages(self, mailbox: str, message_id: str) -> list[str]:
+        """The UIDs of the messages in `mailbox` whose Message-ID is
+        `message_id`."""
+        typ, data = self._conn.select(_quote(encode_mailbox(mailbox)), readonly=True)
+        if typ != "OK":
+            raise ImapError(f"EXAMINE {mailbox!r} failed: {data!r}")
+        try:
+            typ, data = self._conn.uid("SEARCH", "HEADER", "Message-ID", _quote(message_id))
+            if typ != "OK":
+                raise ImapError(f"SEARCH {message_id!r} in {mailbox!r} failed: {data!r}")
+            uids = b" ".join(d for d in data if d).split()
+            if not uids:
+                return []
+            # SEARCH HEADER matches substrings: check the actual header.
+            typ, data = self._conn.uid("FETCH", b",".join(uids).decode("ascii"),
+                                       "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+            if typ != "OK":
+                raise ImapError(f"FETCH {message_id!r} in {mailbox!r} failed: {data!r}")
+            return [uid for uid, headers in _parse_fetch(data) if _header_message_id(headers) == message_id]
+        finally:
+            self._conn.close()
+
+    def copy(self, source: str, uids: list[str], target: str) -> None:
+        """Copy messages `uids` in `source` to `target`.
+
+        On Gmail this adds the target label to the messages (adding it
+        again is a no-op).
+        """
+        typ, data = self._conn.select(_quote(encode_mailbox(source)), readonly=True)
+        if typ != "OK":
+            raise ImapError(f"EXAMINE {source!r} failed: {data!r}")
+        try:
+            typ, data = self._conn.uid("COPY", ",".join(uids), _quote(encode_mailbox(target)))
+            if typ != "OK":
+                raise ImapError(f"COPY from {source!r} to {target!r} failed: {data!r}")
         finally:
             self._conn.close()
 

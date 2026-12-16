@@ -86,3 +86,39 @@ class MergeReports(Change):
 
     target_message_id: str | None = None
     """Message-ID of a message in the target report. Not used yet."""
+
+@dataclasses.dataclass(kw_only=True)
+class ReportEntry:
+    """An email as a report file lists it (see watch-changes)."""
+
+    mailtime: Annotated[int, pydantic.Field(ge=0)]
+    """When Gmail received the email (Unix time, in seconds)"""
+
+    subj: str = ""
+    """Subject, with RFC 2047 encoded-words decoded"""
+
+    from_: str = pydantic.Field(alias="from")
+    """The raw From header"""
+
+    to: str = ""
+    cc: str = ""
+    reply_to: str = ""
+    """The raw To, Cc and Reply-To headers ('' if absent)"""
+
+    message_id: str
+    """The Message-ID header, e.g. '<CAexample123@mail.gmail.com>'; the
+    email is found in the mailbox by it"""
+
+@dataclasses.dataclass(kw_only=True)
+class AddMessageToReport(Change):
+    report: str
+    """The report to add the email to"""
+
+    report_message_id: str | None = None
+    """Message-ID of a message in the report. Not used yet."""
+
+    report_as_id: str | None = None
+    """An id for the report. Not used yet."""
+
+    email: ReportEntry
+    """The email to add"""
