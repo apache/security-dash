@@ -22,8 +22,10 @@
 
 import email
 from email.header import decode_header
+from email.policy import default
 import imaplib
 import re
+import requests
 import csv
 from oauth2 import RefreshToken, TestImapAuthentication, GenerateOAuth2String
 import os
@@ -78,16 +80,23 @@ def parselabels(searchresult):
     except:
         return []
 
-# 'threadlabels' will not have quotes, so we add them:
-def label_mail(imap_conn, msgid, subject, threadlabels, dryrun):
+# 'threadlabels' will not have quotes, so we don't need to remove them
+def label_mail(msg, threadlabels, comment, dryrun):
     if dryrun:
-        print ("Dry run: labeling message with id %s and subject %s with labels %s" % (msgid, subject, threadlabels))
+        print ("Dry run: labeling message %s with labels %s" % (msg, threadlabels))
     else:
-        # Need to find it again because we switched folders
-        oldresult, olddata = imap_conn.uid('search', None, "(X-GM-MSGID "+msgid+")")
         for label in threadlabels:
-            print (imap_conn.uid('STORE',olddata[0],"+X-GM-LABELS",'"'+label+'"'))
-    
+            res = requests.post("http://localhost:5003/reports/add-message", json={
+              "report": label,
+              "email": msg,
+              "user": os.getlogin(),
+              "tool": "autotagger",
+              "comment": comment,
+            })
+            if res.status_code != 200:
+                print(res)
+                print(res.content)
+
 def parseinbox(verbose, dryrun):
     imap_conn = connect_to_gmail()
     if (not imap_conn):
@@ -101,7 +110,7 @@ def parseinbox(verbose, dryrun):
     alluids = ",".join(data[0].decode('utf-8').split(" "))
     if (not alluids):
         return
-    result, data = imap_conn.uid('fetch',alluids, '(X-GM-MSGID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT FROM REPLY-TO)] X-GM-THRID X-GM-LABELS)')
+    result, data = imap_conn.uid('fetch',alluids, '(X-GM-MSGID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT FROM TO CC REPLY-TO)] X-GM-THRID X-GM-LABELS INTERNALDATE)')
 
     # We want to now look for threads across all mail not just inbox
     imap_conn.select(imap_conn._quote("[Gmail]/All Mail"))
@@ -118,11 +127,26 @@ def parseinbox(verbose, dryrun):
                    subject = "???"
             match = re.search('From:[^<]+<([^\r]+)>', eachmail[1].decode('utf-8'))
             mailfrom = match.group(1) if match else ""
+            match = re.search('To:[^<]+<([^\r]+)>', eachmail[1].decode('utf-8'))
+            mailto = match.group(1) if match else ""
+            match = re.search('Cc:[^<]+<([^\r]+)>', eachmail[1].decode('utf-8'))
+            mailcc = match.group(1) if match else ""
             match = re.search(r"Reply-To:\s+(\S+)", eachmail[1].decode('utf-8'))
             replyto = match.group(1) if match else ""            
             message_id = re.search(r"Message-ID:\s+(\S+)", eachmail[1].decode('utf-8'), re.IGNORECASE).group(1)
             thread = re.search(r"X-GM-THRID (\d+)", eachmail[0].decode('utf-8')).group(1)
             msgid = re.search(r"X-GM-MSGID (\d+)", eachmail[0].decode('utf-8')).group(1)
+            mailtime = re.search(r"INTERNALDATE\s+\"([^\"]+)\"", eachmail[0].decode('utf-8')).group(1)
+            original = email.message_from_bytes(eachmail[1], policy=default)
+            msg = {
+                    "mailtime": str(datetime.strptime(mailtime, "%d-%b-%Y %H:%M:%S %z").timestamp())[:-2],
+                    "subj": subject,
+                    "from": original['From'],
+                    "to": original['To'],
+                    "cc": original['Cc'] if 'Cc' in original else "",
+                    "reply_to": original['Reply-to'] if 'Reply-to' in original else "",
+                    "message_id": message_id
+            }
 
             if (verbose):
                 print ("** Looking at INBOX msgid %s mail subject: %s" %(msgid, subject))
@@ -137,13 +161,13 @@ def parseinbox(verbose, dryrun):
             # Let's squirrel away the huntr useless things
             if (mailfrom == "info@huntr.com" and "until report publication" in subject):
                 label = "zzz-admin/huntr"
-                label_mail(imap_conn,msgid,subject,[label],dryrun)
+                label_mail(msg,[label],"huntr",dryrun)
                 continue
                 
             # Let's squirrel away the nvd cvmap notifications
             if (replyto == "nvd@nist.gov" and "audit has been completed" in subject):
                 label = "zzz-non-issue/aaa-nvd"
-                label_mail(imap_conn,msgid,subject,[label],dryrun)
+                label_mail(msg,[label],"nvd",dryrun)
                 continue
 
             # So let's do something clever for github notifications that are not already tagged
@@ -156,7 +180,7 @@ def parseinbox(verbose, dryrun):
                     print ("Found a new GitHub notification for %s (but I can't do anything about it yet)" %(project))
                     # project = re.sub('-','/', project)
                     label = "zzz-github/" + project
-                    label_mail(imap_conn,msgid,subject,[label],dryrun)
+                    label_mail(msg,[label],"gh",dryrun)
                     continue
                 
             nresult, ndata = imap_conn.uid('search', None, "(X-GM-THRID "+thread+")")
@@ -171,7 +195,7 @@ def parseinbox(verbose, dryrun):
                     threadlabels.extend(x for x in labels if x not in threadlabels)
             if len(threadlabels)>0:
                 print ("Labels for mail %s with msgid %s should be %s" %(subject,msgid,threadlabels))
-                label_mail(imap_conn,msgid,subject,threadlabels,dryrun)
+                label_mail(msg,threadlabels,"by thread",dryrun)
                 continue
             if (verbose):
                 print ("* No labels found on those messages")
@@ -194,7 +218,7 @@ def parseinbox(verbose, dryrun):
                             threadlabels.extend(x for x in labels if x not in threadlabels)
                     if len(threadlabels)>0:
                         print ("Labels for mail should be %s" %(threadlabels))
-                        label_mail(imap_conn,msgid,subject,threadlabels,dryrun)
+                        label_mail(msg,threadlabels,"vu/ywh",dryrun)
                         continue
 
             # Nothing found, but are there CVE names in the subject?
@@ -230,7 +254,7 @@ def parseinbox(verbose, dryrun):
             if (len(cvelabels)>0):
                 if (verbose):
                     print ("** Found threads that match that CVE")
-                label_mail(imap_conn,msgid,subject,cvelabels,dryrun)
+                label_mail(msg,cvelabels,"cve id",dryrun)
                 continue                                        
 
                 
