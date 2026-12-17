@@ -90,6 +90,7 @@ def messages(label):
         ).execute()
         result.append(get_relevant_fields(m))
 
+    result.sort(key=lambda e: e.get("mailtime", 0) if isinstance(e, dict) else 0)
     return result
 
 def refresh_thread(label, holder):
