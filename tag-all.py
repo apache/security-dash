@@ -23,6 +23,7 @@
 import email
 from email.header import decode_header
 from email.policy import default
+import getpass
 import imaplib
 import re
 import requests
@@ -89,7 +90,7 @@ def label_mail(msg, threadlabels, comment, dryrun):
             res = requests.post("http://localhost:5003/reports/add-message", json={
               "report": label,
               "email": msg,
-              "user": os.getlogin(),
+              "user": getpass.getuser(),
               "tool": "autotagger",
               "comment": comment,
             })
