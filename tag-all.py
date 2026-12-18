@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 #
-# Requirements:
-#  wget https://raw.githubusercontent.com/google/gmail-oauth2-tools/master/python/oauth2.py
-#
 # mjc@apache.org January 2018
 #
 # References:
-#  https://developers.google.com/identity/protocols/OAuth2
-#  https://github.com/google/gmail-oauth2-tools/wiki/OAuth2DotPyRunThrough
-#  https://yuji.wordpress.com/2011/06/22/python-imaplib-imap-example-with-gmail/
+#  https://developers.google.com/gmail/api/reference/rest
+#  https://googleapis.github.io/google-api-python-client/docs/dyn/gmail_v1.html
 #
 
 # When a new email comes in that is part of an existing thread it
@@ -20,66 +16,71 @@
 # This might be better as a gmail script so it happens to the inbox
 # automatically, or I could run it locally from cron every hour for now
 
-import email
-from email.header import decode_header
-from email.policy import default
+from email.utils import parseaddr
 import getpass
-import imaplib
 import re
 import requests
-import csv
-from oauth2 import RefreshToken, TestImapAuthentication, GenerateOAuth2String
 import os
-from pprint import pprint
+import sys
 import time
 from optparse import OptionParser
-from datetime import datetime, timedelta
 
 from dotenv import load_dotenv
+from google.auth.exceptions import RefreshError
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
 load_dotenv()
 
 ############################################################
 
 def connect_to_gmail():
     # Use our refresh token to get a token for this session
-    response = RefreshToken(os.getenv('CLIENT_ID'), os.getenv('CLIENT_SECRET'), os.getenv('REFRESH_TOKEN'))
-    if ("error" in response):
-        print ("Authentication failed: %s" % response["error"])
+    creds = Credentials(token=None, refresh_token=os.getenv('REFRESH_TOKEN'), token_uri="https://oauth2.googleapis.com/token",
+                        client_id=os.getenv('CLIENT_ID'), client_secret=os.getenv('CLIENT_SECRET'),
+                        scopes=['https://www.googleapis.com/auth/gmail.readonly'],
+                        )
+    try:
+        creds.refresh(Request())
+    except RefreshError as e:
+        print ("Authentication failed: %s" % e)
         return
-    imap_conn = imaplib.IMAP4_SSL('imap.gmail.com')
-    #imap_conn.debug = 4
-    imap_conn.authenticate('XOAUTH2', lambda x: GenerateOAuth2String(os.getenv('OAUTH_USER'), response['access_token'], base64_encode=False))
-    return imap_conn
+    return build('gmail', 'v1', credentials=creds, cache_discovery=False)
 
-list_response_pattern = re.compile(r'\((?P<flags>.*?)\) "(?P<delimiter>.*)" (?P<name>.*)')
+# Map of label id -> name, for user labels only (gmail system labels are filtered)
+def get_label_names(gmail):
+    resp = gmail.users().labels().list(userId='me').execute()
+    return {l['id']: l['name'] for l in resp.get('labels', []) if l.get('type') == 'user'}
 
-def parse_list_response(line):
-    flags, delimiter, mailbox_name = list_response_pattern.match(line).groups()
-    mailbox_name = mailbox_name.strip('"')
-    return (flags, delimiter, mailbox_name)
-
-def get_all_labels(conn):
+def get_all_labels(labelnames):
     LABELS = []
-    resp, data = conn.list('""', '*')
-    if resp != 'OK':
-        return
-    for line in data:
-        flags, d, label = parse_list_response(line.decode("utf-8"))
-#        if ("\HasNoChildren" in flags):        
-        # Ignore gmail special boxes and the inbox and anything labelled to ignore
-        if (label == "INBOX" or label.startswith('[Gmail]') or "aaa-ignore" in label or "000-ignore" in label or "/github" in label):
+    for label in labelnames.values():
+        # Ignore anything labelled to ignore
+        if ("aaa-ignore" in label or "000-ignore" in label or "/github" in label):
                 continue
         LABELS.append(label)
     return LABELS
 
-def parselabels(searchresult):
-    try:
-        labels = re.search(r'X-GM-LABELS \(([^\)]+)\)', searchresult.decode('utf-8')).groups(1)[0]
-        label = csv.reader([labels],delimiter=' ',quotechar='"')
-        # filter gmail special labels
-        return [i for i in next(label) if (not i.startswith('\\'))]
-    except:
-        return []
+def parselabels(message, labelnames):
+    return [labelnames[i] for i in message.get('labelIds', []) if i in labelnames]
+
+def header(message, name):
+    for h in message['payload']['headers']:
+        if h['name'].lower() == name.lower():
+            return h['value']
+    return ""
+
+# Ids of all messages matching a query, following pagination
+def search(gmail, **kwargs):
+    request = gmail.users().messages().list(userId='me', **kwargs)
+    while request is not None:
+        resp = request.execute()
+        yield from (m['id'] for m in resp.get('messages', []))
+        request = gmail.users().messages().list_next(request, resp)
+
+# Fetch all messages (ids and labels) matching a gmail search query
+def fetch(gmail, query):
+    return [gmail.users().messages().get(userId='me', id=i, format='minimal').execute() for i in search(gmail, q=query)]
 
 # 'threadlabels' will not have quotes, so we don't need to remove them
 def label_mail(msg, threadlabels, comment, dryrun):
@@ -99,59 +100,39 @@ def label_mail(msg, threadlabels, comment, dryrun):
                 print(res.content)
 
 def parseinbox(verbose, dryrun):
-    imap_conn = connect_to_gmail()
-    if (not imap_conn):
-        exit;
+    gmail = connect_to_gmail()
+    if (not gmail):
+        sys.exit(1)
     if (verbose):
         print ("Got connection")
 
-    # Select inbox and grab a list of messages
-    imap_conn.select("INBOX")
-    result, data = imap_conn.uid('search', None, "ALL")
-    alluids = ",".join(data[0].decode('utf-8').split(" "))
-    if (not alluids):
-        return
-    result, data = imap_conn.uid('fetch',alluids, '(X-GM-MSGID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT FROM TO CC REPLY-TO)] X-GM-THRID X-GM-LABELS INTERNALDATE)')
+    labelnames = get_label_names(gmail)
 
-    # We want to now look for threads across all mail not just inbox
-    imap_conn.select(imap_conn._quote("[Gmail]/All Mail"))
+    # Grab a list of messages in the inbox
     alllabels = []
-    for eachmail in data:
-        if len(eachmail) == 2:
-            match = re.search('Subject: ([^\r]+)', eachmail[1].decode('utf-8').replace('\r\n ',' '), re.M)
-            subject = match.group(1) if match else ""
-            if subject.startswith("=?"):
-                decoded = decode_header(subject)
-                try:
-                   subject = decoded[0][0].decode(decoded[0][1])
-                except:
-                   subject = "???"
-            match = re.search('From:[^<]+<([^\r]+)>', eachmail[1].decode('utf-8'))
-            mailfrom = match.group(1) if match else ""
-            match = re.search('To:[^<]+<([^\r]+)>', eachmail[1].decode('utf-8'))
-            mailto = match.group(1) if match else ""
-            match = re.search('Cc:[^<]+<([^\r]+)>', eachmail[1].decode('utf-8'))
-            mailcc = match.group(1) if match else ""
-            match = re.search(r"Reply-To:\s+(\S+)", eachmail[1].decode('utf-8'))
-            replyto = match.group(1) if match else ""            
-            message_id = re.search(r"Message-ID:\s+(\S+)", eachmail[1].decode('utf-8'), re.IGNORECASE).group(1)
-            thread = re.search(r"X-GM-THRID (\d+)", eachmail[0].decode('utf-8')).group(1)
-            msgid = re.search(r"X-GM-MSGID (\d+)", eachmail[0].decode('utf-8')).group(1)
-            mailtime = re.search(r"INTERNALDATE\s+\"([^\"]+)\"", eachmail[0].decode('utf-8')).group(1)
-            original = email.message_from_bytes(eachmail[1], policy=default)
+    for inboxid in search(gmail, labelIds=['INBOX']):
+        eachmail = gmail.users().messages().get(userId='me', id=inboxid, format='metadata',
+                metadataHeaders=['Message-ID', 'Subject', 'From', 'To', 'Cc', 'Reply-To']).execute()
+        if eachmail:
+            subject = header(eachmail, 'Subject')
+            mailfrom = parseaddr(header(eachmail, 'From'))[1]
+            replyto = parseaddr(header(eachmail, 'Reply-To'))[1]
+            message_id = header(eachmail, 'Message-ID')
+            thread = eachmail['threadId']
+            msgid = eachmail['id']
             msg = {
-                    "mailtime": str(datetime.strptime(mailtime, "%d-%b-%Y %H:%M:%S %z").timestamp())[:-2],
+                    "mailtime": str(int(eachmail['internalDate']) // 1000),
                     "subj": subject,
-                    "from": original['From'],
-                    "to": original['To'],
-                    "cc": original['Cc'] if 'Cc' in original else "",
-                    "reply_to": original['Reply-to'] if 'Reply-to' in original else "",
+                    "from": header(eachmail, 'From'),
+                    "to": header(eachmail, 'To'),
+                    "cc": header(eachmail, 'Cc'),
+                    "reply_to": header(eachmail, 'Reply-To'),
                     "message_id": message_id
             }
 
             if (verbose):
                 print ("** Looking at INBOX msgid %s mail subject: %s" %(msgid, subject))
-            labels = parselabels(eachmail[0])
+            labels = parselabels(eachmail, labelnames)
             if len(labels) > 0:
                 if (verbose):
                     print ("* This mail is already labelled as %s" % labels)
@@ -184,16 +165,13 @@ def parseinbox(verbose, dryrun):
                     label_mail(msg,[label],"gh",dryrun)
                     continue
                 
-            nresult, ndata = imap_conn.uid('search', None, "(X-GM-THRID "+thread+")")
-            alluids = ",".join(ndata[0].decode('utf-8').split(" "))
+            ndata = gmail.users().threads().get(userId='me', id=thread, format='minimal').execute()['messages']
             if (verbose):
-                print ("* With the same threadid are uids %s" %(alluids))
-            nresult, ndata = imap_conn.uid('fetch',alluids, '(UID BODY.PEEK[HEADER.FIELDS (DATE SUBJECT)] X-GM-THRID X-GM-LABELS)')
+                print ("* With the same threadid are ids %s" %([m['id'] for m in ndata]))
             threadlabels = []
             for neachmail in ndata:
-                if len(neachmail) == 2:
-                    labels = parselabels(neachmail[0])
-                    threadlabels.extend(x for x in labels if x not in threadlabels)
+                labels = parselabels(neachmail, labelnames)
+                threadlabels.extend(x for x in labels if x not in threadlabels)
             if len(threadlabels)>0:
                 print ("Labels for mail %s with msgid %s should be %s" %(subject,msgid,threadlabels))
                 label_mail(msg,threadlabels,"by thread",dryrun)
@@ -206,17 +184,14 @@ def parseinbox(verbose, dryrun):
                 certvu = match.group(1)
                 if (verbose):
                     print ("** Found CERT VU# on subject line %s" %(certvu))
-                nresult, ndata = imap_conn.uid('search', None, "(SUBJECT "+certvu+")")
-                if (ndata[0]):
-                    alluids = ",".join(ndata[0].decode('utf-8').split(" "))
+                ndata = fetch(gmail, 'subject:"%s"' % certvu)
+                if (ndata):
                     if (verbose):
-                        print ("* With the same threadid are uids %s" %(alluids))
-                    nresult, ndata = imap_conn.uid('fetch',alluids, '(UID BODY.PEEK[HEADER.FIELDS (DATE SUBJECT)] X-GM-THRID X-GM-LABELS)')
+                        print ("* With the same subject are ids %s" %([m['id'] for m in ndata]))
                     threadlabels = []
                     for neachmail in ndata:
-                        if len(neachmail) == 2:
-                            labels = parselabels(neachmail[0])
-                            threadlabels.extend(x for x in labels if x not in threadlabels)
+                        labels = parselabels(neachmail, labelnames)
+                        threadlabels.extend(x for x in labels if x not in threadlabels)
                     if len(threadlabels)>0:
                         print ("Labels for mail should be %s" %(threadlabels))
                         label_mail(msg,threadlabels,"vu/ywh",dryrun)
@@ -238,17 +213,15 @@ def parseinbox(verbose, dryrun):
                     if (verbose):
                         print ("** Found CVE on subject line: %s" %(ourcve))
                     if (len(alllabels) == 0):
-                        alllabels = get_all_labels(imap_conn)
+                        alllabels = get_all_labels(labelnames)
                     for label in alllabels:                
                         if ("/"+ourcve in label):
                             cvelabels.append(label)
                     if not cvelabels:
-                        nresult, ndata = imap_conn.uid('search', None, f"(SUBJECT \"{ourcve} reserved for\")")
-                        if (ndata[0]):
-                            alluids = ",".join(ndata[0].decode('utf-8').split(" "))
-                            nresult, ndata = imap_conn.uid('fetch',alluids, '(UID BODY.PEEK[HEADER.FIELDS (DATE SUBJECT)] X-GM-THRID X-GM-LABELS)')
+                        ndata = fetch(gmail, f'subject:"{ourcve} reserved for"')
+                        if (ndata):
                             for neachmail in ndata:
-                                for label in parselabels(neachmail[0]):
+                                for label in parselabels(neachmail, labelnames):
                                     if label.endswith("/aaa-glasswing"):
                                         cvelabels.append(label)
 

@@ -7,5 +7,7 @@ requires-python = ">= 3.12"
 
 dependencies = [
   "dotenv",
+  "google-api-python-client>=2.204.1",
+  "google-auth>=2.63.7",
   "requests",
 ]
