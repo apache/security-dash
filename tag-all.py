@@ -88,7 +88,7 @@ def label_mail(msg, threadlabels, comment, dryrun):
         print ("Dry run: labeling message %s with labels %s" % (msg, threadlabels))
     else:
         for label in threadlabels:
-            res = requests.post("http://localhost:5003/reports/add-message", json={
+            res = requests.post("http://127.0.0.1:5003/reports/add-message", json={
               "report": label,
               "email": msg,
               "user": getpass.getuser(),
