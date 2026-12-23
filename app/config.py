@@ -62,6 +62,10 @@ class AppConfig(pydantic.BaseModel):
     pmcs_with_subprojects: list[str] = []
     """PMCs whose reports are split across subprojects."""
 
+    pmcs_with_as: list[str] = []
+    """PMCs that use the 'AS' ids. We generally recommend allocating CVEs early,
+    but for PMCs that want to refer to issues before triaging the AS ids can help"""
+
     pmcs_in_attic: list[str] = []
     """PMCs retired to the Attic, whose reports the security team handles directly"""
 

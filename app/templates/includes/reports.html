@@ -16,7 +16,12 @@
       {% for report in reports|sort(attribute='date') %}
       <tr id="{{ report.anchor }}">
         <!-- {{ report.security_team_name }} -->
-        <td class="reports-date"><a href="#{{ report.anchor }}" title="Link to this report: {{ report.anchor }}">{{ report.date.strftime('%Y-%m-%d') }}</a></td>
+        <td class="reports-date">
+          <a href="#{{ report.anchor }}" title="Link to this report: {{ report.anchor }}">{{ report.date.strftime('%Y-%m-%d') }}</a>
+          {% if show_as %}
+          <div style="font-size: .60em">{{ report.anchor }}</div>
+          {% endif %}
+        </td>
         {% if show_subproject %}
         <td class="reports-subproject">{{ report.subproject or "" }}</td>
         {% endif %}

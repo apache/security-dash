@@ -221,7 +221,8 @@ async def project(project: str):
         sections=_sections(r),
         max_feedback_length=triage.MAX_FEEDBACK_LENGTH,
         message_preview=triage.message_preview,
-        show_subproject=project in config.get().pmcs_with_subprojects or project == "security")
+        show_subproject=project in config.get().pmcs_with_subprojects or project == "security",
+        show_as=project in config.get().pmcs_with_as or project == "security")
 
 @CLIENT.route("/api/project/<project>/reports")
 async def project_reports_api(project: str):
